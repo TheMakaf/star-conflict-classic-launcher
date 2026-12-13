@@ -7139,6 +7139,13 @@ do
 		SC_TEXT_FIX[ "quest_WeekyKnickers_" .. i .. "_text_new" ] = scRank17
 		SC_TEXT_FIX[ "quest_WeekyKnickers_" .. i .. "_task" ] = scRank17
 	end
+	-- task 6 (KILLJOY medals) counts only PvP battles (quests.lua BATTLE_TYPE PVP, stock), the stock text does not say so (Discord #issues 11.12)
+	SC_TEXT_FIX.quest_WeekyKnickers_6_task = function( s )
+		s = scRank17( s )
+		if string.find( s, "PVP", 1, true ) then return s end
+		local ok6, lang6 = pcall( function() return UI:GetLanguage() end )
+		return ( string.gsub( s, "%.$", "" ) ) .. ( ( ok6 and lang6 == "RUSSIAN" ) and " \208\178 \209\128\208\181\208\182\208\184\208\188\208\181 PVP." or " in PVP mode." )
+	end
 	-- task 1 counts the Mass Shield Generator instead of the Protector torpedo (Raptor Mk II only), owner 2026-11-27
 	SC_TEXT_FIX.quest_WeekyKnickers_1_task = function( s )
 		s = string.gsub( s, "\208\162\208\190\209\128\208\191\208\181\208\180\208\176 \194\171\208\151\208\176\209\137\208\184\209\130\208\189\208\184\208\186\194\187", "\208\156\208\176\209\129\209\129\208\190\208\178\209\139\208\185 \208\179\208\181\208\189\208\181\209\128\208\176\209\130\208\190\209\128 \209\137\208\184\209\130\208\190\208\178" )
