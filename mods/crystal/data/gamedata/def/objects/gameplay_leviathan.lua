@@ -252,7 +252,7 @@ Def.Ship_Leviathan_L =
 	premiumPrice					= 999999,
 	
 	hull_health						= 1700000*0.72*1.2,--200000*2,
-	shield_max						= 300000*0.72*1.2,--35000*2,
+	shield_max						= 600000, -- unofficial server (owner 2026-12-10, Wraith rebalance): stock 300000*0.72*1.2 = 259200;--35000*2,
 	hull_health_mul					= 0,
 	shield_max_mul					= 0,
 	
@@ -372,7 +372,7 @@ Def.Ship_Leviathan_H =
 	premiumPrice					= 999999,
 	
 	hull_health						= 2000000,	-- unofficial server (owner 2026-11-13): 2 M (stock 2000000*0.60)--200000*2.5,
-	shield_max						= 350000*0.60,--35000*2.5,
+	shield_max						= 800000, -- unofficial server (owner 2026-12-10, Wraith rebalance): stock 350000*0.60 = 210000;--35000*2.5,
 	hull_health_mul					= 0,
 	shield_max_mul					= 0,
 	
@@ -508,8 +508,8 @@ Def.Weapon_ReaverGun_Prec =
 	module_type = ai.ModuleType.WEAPON, -- project crystal
 	inherit								= "Weapon_ReaverGun_T4",
 	
-	damage_emp		 					= 3333,	-- unofficial server (owner 2026-11-27): stock 1500; Biomorph ~5 000 dps, x2 vs destroyers (the 3 barrels split one shot)
-	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27): +100 % vs destroyers (like the Huge Killer ammo 0.3)
+	damage_emp		 					= 3750,	-- unofficial server (owner 2026-12-11, Eisidisi): 1250 per hit (3 barrels split one shot); stock 1500 (3333 from 2026-11-27)
+	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27, kept 2026-12-11): +100 % vs destroyers (like the Huge Killer ammo 0.3)
 	
 	fire_rate							= 90,
 	
@@ -532,8 +532,8 @@ Def.Weapon_ScoutGun_Prec =
 	module_type = ai.ModuleType.WEAPON, -- project crystal
 	inherit								= "Weapon_ScoutGun",
 	
-	damage_emp		 					= 2025,	-- unofficial server (owner 2026-11-27): stock 1650; Crystallid 6 750 dps, x2 vs destroyers (4 barrels)
-	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27): +100 % vs destroyers (like the Huge Killer ammo 0.3)
+	damage_emp		 					= 1650,	-- unofficial server (owner 2026-12-11, Eisidisi): stock again (was 2025 since 2026-11-27)
+	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27, kept 2026-12-11): +100 % vs destroyers (like the Huge Killer ammo 0.3)
 	
 	max_range							= 600,
 
@@ -555,26 +555,22 @@ Def.Weapon_ScoutGun_Prec =
 
 Def.Weapon_AlienGun_Prec =
 {
-	tier = 5, -- project crystal
-	item_lvl = 30, -- project crystal
-	rank_min = 1, -- project crystal
-	rank_max = 17, -- project crystal
-	storeItemId = 9323, -- project crystal
-	ods_export = true, -- project crystal
-	cant_be_bought = true, -- project crystal
-	module_type = ai.ModuleType.WEAPON, -- project crystal
 	inherit								= "Weapon_AlienGun_T4",
 
 	item_subtype						= ItemSubtype.AlienGunPrec,
 	
-	damage_emp							= 10000,	-- unofficial server (owner 2026-11-27): stock 2100; Predator 10 000 dps, x2 vs destroyers (2 barrels)
+	-- unofficial server (owner 2026-12-11, Eisidisi: "the devs swapped the guns"): the Predator now fires the Hunter's stock
+	-- gun (alternating barrels, Projectile_AlienGun2 boss rocket, strong homing, ag2 sound); item, icon and ship lock unchanged
+	cycle_barrels						= true,	-- unofficial server (2026-12-11): stock false (both barrels at once)
+	damage_emp							= 10000,	-- unofficial server (owner 2026-12-11, Eisidisi: numbers follow the gun): stock 2100; x2 vs destroyers kept
+	fire_rate							= 20,	-- unofficial server (owner 2026-12-11, Eisidisi): stock 30; with cycle_barrels the 2 Predator barrels fire 40 per minute
 	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27): +100 % vs destroyers (like the Huge Killer ammo 0.3)
 	
-	projectile_speed					= 300,
+	projectile_speed					= 120, -- unofficial server (owner 2026-12-11, Eisidisi: 1200 m/s): stock 300
 	
-	projectile							= "Projectile_AlienGun_Prec",
+	projectile							= "Projectile_AlienGun2_Prec",	-- unofficial server (2026-12-11): stock Projectile_AlienGun_Prec
 
-	shot_once_sound 					= "sound/weapons/aliengun/ag_prec_shot",
+	shot_once_sound 					= "sound/weapons/aliengun/ag2_prec_shot",	-- unofficial server (2026-12-11): stock ag_prec_shot
 	
 	default_icon						= "ItemSubtype_Weapon_AlienGun_Prec",
 }
@@ -582,42 +578,39 @@ Def.Weapon_AlienGun_Prec =
 Def.Projectile_AlienGun_Prec =
 {
 	inherit								= "Projectile_AlienGun",
-	angular_velocity					= 6*0.8,
+	-- unofficial server (2026-12-11): now fired by the Hunter (2000 m/s); stock 6*0.8 (Eisidisi 2026-12-11: 7.5)
+	angular_velocity					= 7.5,
 }
 
 Def.Weapon_AlienGun2_Prec =
 {
-	tier = 5, -- project crystal
-	item_lvl = 30, -- project crystal
-	rank_min = 1, -- project crystal
-	rank_max = 17, -- project crystal
-	storeItemId = 9329, -- project crystal
-	ods_export = true, -- project crystal
-	cant_be_bought = true, -- project crystal
-	module_type = ai.ModuleType.WEAPON, -- project crystal
 	inherit								= "Weapon_AlienGun2_T4",
 	class_mask							= ai.DONT_INHERIT,
 	
 	item_subtype						= ItemSubtype.AlienGunPrec,
 	
-	damage_emp							= 22500,	-- unofficial server (owner 2026-11-27): Hunter 15 000 dps, x2 vs destroyers (update 42: 20000, stock 4000)
-	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27): +100 % vs destroyers (like the Huge Killer ammo 0.3)
-	fire_rate							= 40,	-- unofficial server (owner 2026-11-27): stock 20 (Weapon_AlienGun2_T4)
+	-- unofficial server (owner 2026-12-11, Eisidisi): the Hunter now fires the Predator's stock gun (all barrels at once,
+	-- Projectile_AlienGun nanobot shot, weak homing, ag sound); item, icon and ship lock unchanged
+	cycle_barrels						= false,	-- unofficial server (2026-12-11): stock true
+	damage_emp							= 3900,	-- unofficial server (owner 2026-12-11, Eisidisi: numbers follow the gun): stock 4000 (22500 from 2026-11-27, stock again 2026-12-10)
+	fire_rate							= 120,	-- unofficial server (owner 2026-12-11, Eisidisi): stock 20
 	
-	projectile_speed					= 350,
+	signature_huge_damage_mul			= 1,	-- unofficial server (owner 2026-11-27, kept 2026-12-10): +100 % vs destroyers (like the Huge Killer ammo 0.3)
+	projectile_speed					= 200, -- unofficial server (owner 2026-12-11, Eisidisi: 2000 m/s): stock 350
 	
-	projectile							= "Projectile_AlienGun2_Prec",
+	projectile							= "Projectile_AlienGun_Prec",	-- unofficial server (2026-12-11): stock Projectile_AlienGun2_Prec
 	
 	default_icon						= "ItemSubtype_Weapon_AlienGun_Prec",
 	
-	shot_once_sound 					= "sound/weapons/aliengun/ag2_prec_shot",
+	shot_once_sound 					= "sound/weapons/aliengun/ag_prec_shot",	-- unofficial server (2026-12-11): stock ag2_prec_shot
 	
 }
 
 Def.Projectile_AlienGun2_Prec =
 {
 	inherit								= "Projectile_AlienGun2",
-	angular_velocity					= 30*0.8,
+	-- unofficial server (2026-12-11): now fired by the Predator (1200 m/s); stock 30*0.8 (Eisidisi 2026-12-11: 15)
+	angular_velocity					= 15,
 }
 
 Def.SpaceMissile_MagnetMine_Prec =

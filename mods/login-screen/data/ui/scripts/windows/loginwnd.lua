@@ -7256,7 +7256,7 @@ do
 			if scPvpClosed( defName ) then
 				local ok, lang = pcall( function() return UI:GetLanguage() end )
 				local line = "@ffff4040" .. ( ( ok and lang == "RUSSIAN" ) and "\208\157\208\181\208\180\208\190\209\129\209\130\209\131\208\191\208\181\208\189\32\208\178\32\80\118\80\32\208\184\32\208\177\208\184\209\130\208\178\208\176\209\133\32\208\183\208\176\32\209\129\208\181\208\186\209\130\208\190\209\128\208\176" or "Not allowed in PvP and sector battles" )
-				if type( s ) == "string" and s ~= "" then s = line .. "||" .. s else s = line end
+				if type( s ) == "string" and s ~= "" then s = line .. "||@ffffffff" .. s else s = line end
 			end
 			return s
 		end
