@@ -7247,7 +7247,7 @@ end
 -- no bold). Same rule as the server (Shard patch pvp-forbidden-ships): a plain mm_forbiddenShips prefix, or rank 16-17
 -- without a "!" exception; the rank 16-17 ones are listed by name (generated from store.xml + the config string).
 do
-	local SC_PVP_CLOSED_PREFIX = { "Ship_Race5_HU", "Ship_Race5_H_O", "Ship_Race5_L_E", "Ship_Race5_L_G", "Ship_Race5_L_O", "Ship_Race5_L_S", "Ship_Race5_M_A", "Ship_Race5_M_C", "Ship_Race5_M_TA", "Ship_Race5_S_E", "Ship_Race5_S_R", "Ship_Race5_S_S", "Ship_Race1_M_T5_Ch", "Ship_Race2_L_T5_N", "Ship_Race2_L_T5_Ca", "Ship_Race2_L_T5_CraftU", "Ship_Race2_M_T5_B", "Ship_Race3_L_T5_S", "Ship_Race3_M_T5_Pe" }
+	local SC_PVP_CLOSED_PREFIX = { "Ship_Race5_HU", "Ship_Race5_H_O", "Ship_Race5_L_E", "Ship_Race5_L_G", "Ship_Race5_L_O", "Ship_Race5_L_S", "Ship_Race5_M_A", "Ship_Race5_M_C", "Ship_Race5_M_TA", "Ship_Race5_S_E", "Ship_Race5_S_R", "Ship_Race5_S_S", "Ship_Race1_M_T5_Ch", "Ship_Race2_L_T5_N", "Ship_Race2_L_T5_Ca", "Ship_Race2_L_T5_CraftU", "Ship_Race2_M_T5_B", "Ship_Race3_L_T5_S" }
 	local SC_PVP_CLOSED = { Ship_Race1_H_T5_Event = true, Ship_Race1_H_T5_Uniq = true, Ship_Race1_S_T5_CorLegibus = true, Ship_Race1_S_T5_CorVulnus = true, Ship_Race1_S_T5_Herald = true, Ship_Race1_S_T5_Nordstorm = true, Ship_Race1_S_T5_Psiloi = true, Ship_Race2_H_T5_Relic = true, Ship_Race3_H_T5_Uniq = true, Ship_Race5_H_T5_Bashe = true, Ship_Race5_L_T5_Helios = true, Ship_Race5_L_T5_Salamander = true, Ship_Race5_M_T5_Apeiron = true, Ship_Race5_S_T5_Ace = true, Ship_ST_Rank17 = true }
 	local function scPvpClosed( d )
 		if type( d ) ~= "string" then return false end

@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyFileVersion("1.1.3.0")]
 
 namespace SCCommunitySetup
 {
@@ -37,10 +37,52 @@ namespace SCCommunitySetup
             if (args.Length > 0)
                 return LauncherMode.Run(args);
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new LauncherForm());
+            // 1.1.2: one launcher window. A second start (no arguments) brings the open window to the front instead of opening
+            // another one. The game wrappers Steam starts (with arguments, above) are not affected: they must run alongside.
+            bool firstWindow;
+            using (System.Threading.Mutex single = new System.Threading.Mutex(true, @"Local\SCLauncherWindow", out firstWindow))
+            {
+                if (!firstWindow)
+                {
+                    // the self-update starts the new exe just before the old window exits: wait for it a little
+                    bool got;
+                    try { got = single.WaitOne(5000); }
+                    catch (System.Threading.AbandonedMutexException) { got = true; }
+                    if (!got)
+                    {
+                        ShowExistingWindow();
+                        return 0;
+                    }
+                }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new LauncherForm());
+                GC.KeepAlive(single);
+            }
             return 0;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        private static void ShowExistingWindow()
+        {
+            try
+            {
+                using (Process me = Process.GetCurrentProcess())
+                    foreach (Process p in Process.GetProcessesByName(me.ProcessName))
+                    {
+                        if (p.Id == me.Id || p.MainWindowHandle == IntPtr.Zero) continue;
+                        if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); // SW_RESTORE
+                        SetForegroundWindow(p.MainWindowHandle);
+                        return;
+                    }
+            }
+            catch { }
         }
     }
 
@@ -48,9 +90,11 @@ namespace SCCommunitySetup
     {
         private const string WebsiteUrl = "https://star-conflict-eu-server.mak17.workers.dev";
         private const string DiscordUrl = "https://discord.gg/83YkbJbwxx";
+        private const string SourceUrl = "https://github.com/TheMakaf/star-conflict-classic-launcher";
         private readonly Label status = new Label();
         private readonly Button play = new Button();
         private CheckBox tunnelBox;
+        private DateTime tunnelNoGameSince = DateTime.UtcNow;
         private bool tunnelBusy;
         private readonly TextBox gamePath = new TextBox();
         private readonly Label newsTitle = new Label();
@@ -87,11 +131,19 @@ namespace SCCommunitySetup
             };
             top.Controls.Add(title);
             Label subtitle = new Label {
-                Text = "COMMUNITY LAUNCHER  •  UNOFFICIAL SERVER  •  v" + LauncherSelfUpdate.Current.ToString(3) + (GameTunnel.TestBuild ? "  •  RU TEST" : ""), AutoSize = true,
+                Text = "COMMUNITY LAUNCHER  •  UNOFFICIAL SERVER  •  v" + LauncherSelfUpdate.Current.ToString(3) + LauncherSelfUpdate.Mark + (GameTunnel.TestBuild ? "  •  RU TEST" : ""), AutoSize = true,
                 Font = new Font("Segoe UI Semibold", 10F), ForeColor = Color.FromArgb(72, 202, 235),
                 Location = new Point(461, 82)
             };
             top.Controls.Add(subtitle);
+            // 1.1.2: a small link to the launcher's public source code (owner 2026-12-09)
+            LinkLabel source = new LinkLabel {
+                Text = UiText.T("Исходный код лаунчера", "Launcher source code"), AutoSize = true, Font = new Font("Segoe UI", 8.5F),
+                Location = new Point(462, 110), LinkColor = Color.FromArgb(120, 140, 160), ActiveLinkColor = Color.White,
+                VisitedLinkColor = Color.FromArgb(120, 140, 160), LinkBehavior = LinkBehavior.HoverUnderline
+            };
+            source.LinkClicked += delegate { Process.Start(new ProcessStartInfo(SourceUrl) { UseShellExecute = true }); };
+            top.Controls.Add(source);
             string savedLanguage = GameLanguage.GetConfigured();
             top.Controls.Add(MakeFlagButton("RUSSIAN", "Русский", Flags.Russia(), new Point(900, 18), savedLanguage));
             top.Controls.Add(MakeFlagButton("ENGLISH", "English", Flags.UnitedKingdom(), new Point(952, 18), savedLanguage));
@@ -244,9 +296,18 @@ namespace SCCommunitySetup
             tunnelPanel.Controls.Add(tunnelState);
             Action refreshTunnel = () => {
                 bool on = tunnel.Checked;
+                // 1.1.3: switched off while a game still uses it: say so and stop it 15 s after the game is gone
+                bool leftover = !on && GameTunnel.IsUp();
+                if (!leftover || GameTunnel.GameRunning()) tunnelNoGameSince = DateTime.UtcNow;
+                else if ((DateTime.UtcNow - tunnelNoGameSince).TotalSeconds > 15)
+                {
+                    tunnelNoGameSince = DateTime.UtcNow;
+                    GameTunnel.StopService();
+                    LauncherMode.WriteLauncherLog("Tunnel: switched off, stopped after the game");
+                }
                 tunnelButton.Text = on ? UiText.T("ВЫКЛЮЧИТЬ", "TURN OFF") : UiText.T("ВКЛЮЧИТЬ", "TURN ON");
-                tunnelState.Text = "\u25CF " + (on ? GameTunnel.Describe() : UiText.T("выключен", "off"));
-                string st = on && GameTunnel.Installed() ? GameTunnel.ReadState()[0] : "off";
+                tunnelState.Text = "\u25CF " + (on ? GameTunnel.Describe() : leftover ? UiText.T("выключится после игры", "stops after the game") : UiText.T("выключен", "off"));
+                string st = leftover ? "stopping" : on && GameTunnel.Installed() ? GameTunnel.ReadState()[0] : "off";
                 tunnelState.ForeColor = st == "off" ? Color.FromArgb(150, 170, 190)
                                       : st == "error" ? Color.FromArgb(235, 95, 85)
                                       : (st == "up" || st == "ready" || st == "installed" || st == "stopped") ? Color.FromArgb(110, 205, 125)
@@ -463,8 +524,15 @@ namespace SCCommunitySetup
 
         private async Task CheckAndApplyAsync(bool showResult) { await CheckAndApplyAsync(showResult, false); }
 
+        private bool gameRunning;   // 1.1.2: a game started from this window is still running
+
         private async Task CheckAndApplyAsync(bool showResult, bool fromPlay)
         {
+            if (gameRunning)   // never swap game files under a running game
+            {
+                if (showResult) MessageBox.Show(this, UiText.T("Сначала закройте игру.", "Close the game first."), "SC Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (!IsGameAvailable())
             {
                 RefreshGameState();
@@ -589,6 +657,20 @@ namespace SCCommunitySetup
         {
             LauncherSettings.Set(GameTunnel.SettingKey, "false");
             if (!GameTunnel.Installed()) return;
+            // 1.1.3 (support report 2026-12-17): switching off only saved the setting, a running tunnel stayed up and the next games
+            // still went through it. Without a game it stops at once; during a game it stops when the game closes (timer / wrapper).
+            if (GameTunnel.IsUp())
+            {
+                if (GameTunnel.GameRunning())
+                {
+                    MessageBox.Show(this, UiText.T("Игра сейчас идёт через туннель. Он выключится сам, когда ты закроешь игру.",
+                                                   "The game is using the tunnel right now. It switches off when you close the game."),
+                        "SC Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                GameTunnel.StopService();
+                LauncherMode.WriteLauncherLog("Tunnel: switched off, stopped");
+            }
             if (MessageBox.Show(this, UiText.T("Удалить службу туннеля с компьютера? (Windows спросит разрешение.) Если нет, туннель просто не будет включаться.",
                                                "Remove the tunnel service from this computer? (Windows asks for permission.) If not, the tunnel simply stays off."),
                     "SC Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
@@ -604,6 +686,23 @@ namespace SCCommunitySetup
                 status.Text = UiText.T("Проверяем связь с сервером…", "Checking the connection to the server…");
                 bool blocked = await Task.Run(() => GameTunnel.LooksBlocked());
                 if (!blocked) return true;
+                // 1.1.2 (2026-12-14, a player saw the tunnel offer during a restart): a server that is down is not a blocked provider.
+                // The site's /api/status (pushed by the server every 2 min) says whether the server is up; if it is down or the
+                // status is stale, say so instead of offering the tunnel. If the site cannot be reached, keep the old behaviour.
+                int server = await Task.Run(() => ServerStatus());
+                if (server == 0)
+                {
+                    DialogResult d = MessageBox.Show(this, UiText.T(
+                        "Сервер сейчас недоступен: идёт рестарт или обслуживание. Обычно это занимает несколько минут.\n\nЗапустить игру всё равно?",
+                        "The server is unavailable right now: a restart or maintenance is under way. It usually takes a few minutes.\n\nStart the game anyway?"),
+                        "SC Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (d != DialogResult.Yes)
+                    {
+                        status.Text = UiText.T("Сервер недоступен, попробуйте через несколько минут.", "The server is unavailable, try again in a few minutes.");
+                        return false;
+                    }
+                    return true;
+                }
                 DialogResult r = MessageBox.Show(this, UiText.T(
                     "Похоже, провайдер мешает подключению к серверу игры.\nВключить обход блокировок для игры? (Через туннель пойдёт только игра.)\n\n«Нет» — играть как есть, «Отмена» — больше не спрашивать.",
                     "It looks like your provider is blocking the connection to the game server.\nTurn on the game connection fix? (Only the game goes through the tunnel.)\n\nNo = play as is, Cancel = don't ask again."),
@@ -638,6 +737,46 @@ namespace SCCommunitySetup
             return true;
         }
 
+        // 1 = the server is up, 0 = down (status says so, or no push for 5 minutes), -1 = the site cannot be reached.
+        private static int ServerStatus()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(WebsiteUrl + "/api/status");
+                request.Timeout = 6000; request.ReadWriteTimeout = 6000;
+                request.UserAgent = "SC-Launcher/" + LauncherSelfUpdate.Current.ToString(3);
+                string body; DateTime now = DateTime.UtcNow;
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    body = reader.ReadToEnd();
+                    DateTime date;
+                    if (DateTime.TryParse(response.Headers["Date"], System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out date)) now = date;
+                }
+                Match up = Regex.Match(body, "\"up\"\\s*:\\s*(true|false)");
+                if (!up.Success) return -1;
+                LauncherMode.WriteLauncherLog("Server status: up " + up.Groups[1].Value);
+                if (up.Groups[1].Value == "false") return 0;
+                Match at = Regex.Match(body, "\"updatedAt\"\\s*:\\s*\"([^\"]+)\"");
+                DateTime updated;
+                if (at.Success && DateTime.TryParse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out updated)
+                    && (now - updated).TotalMinutes > 5) return 0;
+                return 1;
+            }
+            catch { return -1; }
+        }
+
+        // 1.1.2 (owner 2026-12-14): while the game runs, PLAY says so in grey, so it is obvious that it does not work.
+        private void SetPlayRunning(bool running)
+        {
+            play.Enabled = !running;
+            play.Text = running ? UiText.T("ИГРА ЗАПУЩЕНА", "GAME RUNNING") : UiText.T("ИГРАТЬ", "PLAY");
+            play.BackColor = running ? Color.FromArgb(70, 74, 80) : Color.FromArgb(184, 129, 39);
+        }
+
         private async Task PlayAsync()
         {
             if (!IsGameAvailable())
@@ -647,7 +786,9 @@ namespace SCCommunitySetup
             }
             await CheckAndApplyAsync(false, true);
             play.Enabled = false;
-            try { await PrepareTunnelAsync(); } finally { play.Enabled = true; }
+            bool go;
+            try { go = await PrepareTunnelAsync(); } finally { play.Enabled = true; }
+            if (!go) return;
             try
             {
                 string root = Path.GetFullPath(gamePath.Text.Trim());
@@ -659,8 +800,19 @@ namespace SCCommunitySetup
                 wrapper.Arguments = LauncherMode.QuoteArgument(gameExecutable);
                 wrapper.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
                 wrapper.UseShellExecute = false;
-                Process.Start(wrapper);
-                Close();
+                // 1.1.2 (owner 2026-12-05): the launcher stays open (behind the game, not minimized) while the game runs, so the tunnel state
+                // and "Report for support" are at hand during the game; PLAY is locked until the game is closed.
+                Process running = Process.Start(wrapper);
+                if (running == null) { Close(); return; }
+                SetPlayRunning(true); gameRunning = true;
+                status.Text = UiText.T("Игра запущена. Лаунчер можно закрыть, игра продолжит работать.",
+                                       "The game is running. You can close the launcher, the game keeps running.");
+                await Task.Run(() => { try { running.WaitForExit(); } catch { } });
+                running.Dispose();
+                gameRunning = false;
+                if (IsDisposed) return;
+                SetPlayRunning(false);
+                status.Text = UiText.T("Игра закрыта.", "The game was closed.");
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, UiText.T("Не удалось запустить игру", "Could not start the game"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
@@ -1818,6 +1970,14 @@ namespace SCCommunitySetup
             });
         }
 
+        // 1.1.3: builds for testers (csc /define:LAUNCHER_TEST) say TEST in the header and in the support report and update
+        // themselves to the released build of the same version; the release build never carries the mark.
+#if LAUNCHER_TEST
+        internal static readonly string Mark = " TEST";
+#else
+        internal static readonly string Mark = "";
+#endif
+
         internal static LauncherRelease FindNewer()
         {
             Exception last = null;
@@ -1842,7 +2002,7 @@ namespace SCCommunitySetup
                         !(url.Scheme == Uri.UriSchemeHttps || (signedHttp && url.Scheme == Uri.UriSchemeHttp)))
                         throw new InvalidDataException("Invalid #LAUNCHER line in the mod manifest");
                     version = Normalize(version);
-                    return version > Current ? new LauncherRelease { Version = version, Sha256 = hash, Url = url } : null;
+                    return version > Current || (Mark != "" && version == Current) ? new LauncherRelease { Version = version, Sha256 = hash, Url = url } : null;
                 }
                 return null;   // reachable manifest without a launcher line
             }
@@ -2452,6 +2612,23 @@ namespace SCCommunitySetup
             catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: stop failed: " + ex.Message); }
         }
 
+        // The tunnel itself is up (not just the service preparing its component).
+        internal static bool IsUp()
+        {
+            try { return Installed() && ServiceRunning() && ReadState()[0] == "up"; }
+            catch { return false; }
+        }
+
+        private static void WaitStopped()
+        {
+            try
+            {
+                using (System.ServiceProcess.ServiceController sc = new System.ServiceProcess.ServiceController(ServiceName))
+                    sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
+            }
+            catch { }
+        }
+
         internal static string Describe()
         {
             if (!Installed()) return UiText.T("выключен", "off");
@@ -2489,7 +2666,26 @@ namespace SCCommunitySetup
         {
             try
             {
-                if (!LauncherSettings.GetBoolean(SettingKey, false) || !Installed()) return;
+                if (!Installed()) return;
+                if (!LauncherSettings.GetBoolean(SettingKey, false))
+                {
+                    // 1.1.3: switched off, but a tunnel from an earlier game is still up: this game must go directly
+                    if (IsUp() && !GameRunning()) { StopService(); WaitStopped(); LauncherMode.WriteLauncherLog("Tunnel: switched off, leftover stopped before the game"); }
+                    return;
+                }
+                // 1.1.2: a tunnel that is already up (another wrapper copy, or the game restarted within the 15 s before the
+                // service stops) writes no new state, so the freshness check below warned "did not come up" while it was up
+                // (support report 2026-12-08). Accept a running service in state "up" at once.
+                if (ServiceRunning())
+                {
+                    string[] cur = ReadState();
+                    if (cur.Length > 1 && cur[0] == "up")
+                    {
+                        startedForGame = true;
+                        LauncherMode.WriteLauncherLog("Tunnel: already up via " + cur[1]);
+                        return;
+                    }
+                }
                 DateTime t0 = DateTime.UtcNow;
                 if (!StartService(null)) { Warn(UiText.T("Не удалось запустить туннель. Игра стартует без него.", "Could not start the tunnel. The game starts without it.")); return; }
                 startedForGame = true;
@@ -2510,15 +2706,31 @@ namespace SCCommunitySetup
             catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: " + ex.Message); }
         }
 
+        // Star Conflict's game.exe only (its path ends in \win64\game.exe): any other program called game.exe kept the tunnel and
+        // its 3-minute watchdog alive (SC-281). A process whose path cannot be read counts as the game (safe side).
+        internal static bool GameRunning()
+        {
+            foreach (Process p in Process.GetProcessesByName("game"))
+                using (p)
+                {
+                    try { if (p.MainModule.FileName.EndsWith(@"\win64\game.exe", StringComparison.OrdinalIgnoreCase)) return true; }
+                    catch { return true; }
+                }
+            return false;
+        }
+
         // The game often restarts itself through Steam (the first game.exe exits at once and Steam starts it again through
         // the launcher): stop the tunnel only when no game process is seen for 15 s; the service also stops itself 3 min later.
         internal static void StopAfterGame()
         {
-            if (!startedForGame) return;
+            // 1.1.2 (SC-281): also when this wrapper did not start the tunnel itself but it is on and running (a wrapper that
+            // returned early from StartForGame left it up for good)
+            // 1.1.3: and when it was switched off during the game (IsUp: a component download of a fresh install is left alone)
+            if (!startedForGame && !(LauncherSettings.GetBoolean(SettingKey, false) && ServiceRunning()) && !IsUp()) return;
             if (OtherLauncherRunning()) { LauncherMode.WriteLauncherLog("Tunnel: another launcher copy is running, tunnel stays on"); return; }
             for (int i = 0; i < 30; i++)
             {
-                if (Process.GetProcessesByName("game").Length > 0) { LauncherMode.WriteLauncherLog("Tunnel: a game is still running, tunnel stays on"); return; }
+                if (GameRunning()) { LauncherMode.WriteLauncherLog("Tunnel: a game is still running, tunnel stays on"); return; }
                 System.Threading.Thread.Sleep(500);
             }
             StopService();
@@ -2531,7 +2743,9 @@ namespace SCCommunitySetup
             try
             {
                 using (Process me = Process.GetCurrentProcess())
-                    return Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id);
+                    // 1.1.2 (SC-281): the launcher window stays open behind the game, so it was always seen as "another copy" and the
+                    // tunnel never stopped after the game; only windowless copies (the wrappers Steam starts) count
+                    return Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id && p.MainWindowHandle == IntPtr.Zero);
             }
             catch { return false; }
         }
@@ -2561,10 +2775,26 @@ namespace SCCommunitySetup
             catch { return true; }
         }
 
+        // Runs a timed probe 8 times (0.3 s apart); a probe returns milliseconds or -1 on failure.
+        private static string Times(Func<double> probe)
+        {
+            List<double> ok = new List<double>();
+            int failed = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                double ms;
+                try { ms = probe(); } catch { ms = -1; }
+                if (ms >= 0) ok.Add(ms); else failed++;
+                System.Threading.Thread.Sleep(300);
+            }
+            if (ok.Count == 0) return "all " + failed + " failed";
+            return String.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0} / {1:0} / {2:0}, failed {3}", ok.Min(), ok.Average(), ok.Max(), failed);
+        }
+
         internal static string WriteReport()
         {
             StringBuilder b = new StringBuilder();
-            b.AppendLine("SC Launcher support report " + DateTime.Now.ToString("s") + ", launcher " + LauncherSelfUpdate.Current.ToString(3) + ", " + Environment.OSVersion);
+            b.AppendLine("SC Launcher support report " + DateTime.Now.ToString("s") + ", launcher " + LauncherSelfUpdate.Current.ToString(3) + LauncherSelfUpdate.Mark + ", " + Environment.OSVersion);
             b.AppendLine("tunnel setting: " + LauncherSettings.GetBoolean(SettingKey, false) + ", service installed: " + Installed() + ", state: " + String.Join(" | ", ReadState()));
             try
             {
@@ -2585,6 +2815,36 @@ namespace SCCommunitySetup
                 }
                 catch (Exception ex) { b.AppendLine("(" + ex.Message + ")"); }
             };
+            // 1.1.2: round-trip times (owner 2026-12-09), to see on which leg the ping grows. Tunnel servers: TCP connect time
+            // (never routed into the tunnel). Login server: time from the 19-byte login probe to the first reply byte; a plain connect
+            // would be answered locally by the tunnel adapter while the tunnel is on, the reply always crosses the whole path.
+            b.AppendLine("==== round trips, 8 tries each (ms: min / avg / max, failed)");
+            try
+            {
+                foreach (string[] s in TunnelList.Load().Servers)
+                    b.AppendLine("tunnel server " + s[1] + " (TCP connect): " + Times(() => {
+                        using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                        {
+                            Stopwatch w = Stopwatch.StartNew();
+                            if (!c.ConnectAsync(s[2], Int32.Parse(s[3])).Wait(4000) || !c.Connected) return -1;
+                            return w.Elapsed.TotalMilliseconds;
+                        }
+                    }));
+            }
+            catch (Exception ex) { b.AppendLine("tunnel servers: " + ex.Message); }
+            b.AppendLine("login server " + GameHosts[0] + ":3801 (login probe reply, via the tunnel when it is up): " + Times(() => {
+                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
+                {
+                    if (!c.ConnectAsync(GameHosts[0], 3801).Wait(6000) || !c.Connected) return -1;
+                    System.Net.Sockets.NetworkStream st = c.GetStream();
+                    st.ReadTimeout = 6000;
+                    byte[] probe = { 3, 0, 0, 19, 14, 224, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0 };
+                    byte[] buf = new byte[64];
+                    Stopwatch w = Stopwatch.StartNew();
+                    st.Write(probe, 0, probe.Length);
+                    return st.Read(buf, 0, buf.Length) > 0 ? w.Elapsed.TotalMilliseconds : -1;
+                }
+            }));
             tail("launcher.log", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Targem\StarConflict\community-server-preset\launcher.log"), 80);
             tail("service.log", ServiceLog, 120);
             tail("tunnel.log", TunnelLog, 120);
@@ -2725,7 +2985,7 @@ namespace SCCommunitySetup
                 {
                     System.Threading.Thread.Sleep(3000);
                     if (box.HasExited) { GameTunnel.WriteState("error", "sing-box exited " + box.ExitCode); break; }
-                    if (Process.GetProcessesByName("game").Length > 0) lastGame = DateTime.UtcNow;
+                    if (GameTunnel.GameRunning()) lastGame = DateTime.UtcNow;
                     else if ((DateTime.UtcNow - lastGame).TotalSeconds > 180) { GameTunnel.Log("no game for 3 min, stopping"); break; }
                 }
             }

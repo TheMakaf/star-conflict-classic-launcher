@@ -13,7 +13,11 @@ $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
   /reference:System.dll /reference:System.Core.dll `
   /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
   /reference:System.Runtime.Serialization.dll `
+  /reference:System.ServiceProcess.dll `
+  /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
   /out:SC-Launcher.exe Program.cs
 ```
+
+Сборка для тестеров: добавить `/define:LAUNCHER_TEST`. В заголовке окна и в отчёте для поддержки появится «TEST», такая сборка сама обновится до выпущенной той же версии. Релизную сборку делать без этого параметра.
 
 Никакие оригинальные файлы Star Conflict для сборки не нужны.

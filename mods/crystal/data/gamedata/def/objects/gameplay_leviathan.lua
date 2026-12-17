@@ -692,7 +692,7 @@ Def.Module_SinglePortal_Prec =
 
 Spell.Spell_JumpForward_Prec =
 {
-	influence_param				= -100,
+	influence_param				= -250, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") -100 -> -250 (jump 2.5 km)
 	influence 					= ai.Spell.REVERSE_THRUSTER,
 	target 						= ai.SpellTarget.CASTER,
 	cast_fx						= "particles/gadget/jump_green",
@@ -1436,7 +1436,7 @@ Spell.Spell_GravyGenerator_End_Prec =
 	target_range						= 600.0,
 
 	aura_param							= -500,
-	aura_range							= 300,
+	aura_range							= 500,	-- unofficial server: repulse 300 -> 500 (5 km), Eisidisi 2026-12-15
 	duration							= 2,
 	
 	isBuff								= false,
@@ -1556,8 +1556,8 @@ Spell.Spell_EntityRay_Prec =
 	aura_range							= 600,
 	aura_extra_radius					= 20,
 	
-	aura_param							= 5000,
-	aura_param_add						= 5250,
+	aura_param							= 5750, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 5000 -> 5750 (+15 %)
+	aura_param_add						= 6040, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 5250 -> 6040 (+15 %)
 	duration 							= 2,
 	period								= 0.4,
 	
@@ -1607,10 +1607,10 @@ Def.Module_RocketSilo_Prec =
 	energy_cost							= 1000,
 	
 	track 								= ai.TrackMode.AIM,
-	max_range							= 300,
+	max_range							= 700, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 300 -> 700 (7 km)
 	stop_barrels						= ai.BarrelsStopMode.ACTIVE,
 
-	damage_thermal						= 1900,
+	damage_thermal						= 3370, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 1900 -> 3370 (destroyer rocket)
 	dispersion							= 25,
 	target_cone_angle					= 45,
 	ammo								= 10,
@@ -1652,7 +1652,7 @@ Def.VolleyGuidedRocket_Prec =
 	speed								= 50*0.66,
 	
 	max_range							= 900,
-	time_to_live						= 15,
+	time_to_live						= 22, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 15 -> 22 s (also the launcher rockets)
 	
 	missile_defence_immune				= false,
 	missile_detection_immune			= false,
@@ -1854,7 +1854,7 @@ Def.Module_EnergyLance_Prec =
 
 	damage_box_size						= Vec3( 3.0, 1.0, 10 ),
 
-	damage_thermal						= 17500*0.7,
+	damage_thermal						= 14000, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 17500*0.7 = 12250 -> 14000 (+15 %)
 
 	activate_sound						= "sound/gadgets/EnergyLance/el_activation",
 	
@@ -1928,14 +1928,14 @@ Def.Module_WolfPack_Prec =
 	class								= "FiringModule",
 	in_editor 							= false,
 
-	cooldown							= 37,
+	cooldown							= 25, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 37 -> 25
 	energy_cost							= 90,
 	
 	track 								= ai.TrackMode.AIM,
-	max_range							= 200,
+	max_range							= 400, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 200 -> 400 (4 km)
 	stop_barrels						= ai.BarrelsStopMode.NONE,
 
-	damage_thermal						= 2200,
+	damage_thermal						= 4000, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 2200 -> 4000
 	dispersion							= 30,
 	target_cone_angle					= 30,
 	ammo								= 3,
@@ -1979,7 +1979,7 @@ Def.Module_StasisGun_Prec  =
 	energy_cost							= 90,
 	
 	track 								= ai.TrackMode.AIM,
-	max_range							= 200,
+	max_range							= 400, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 200 -> 400 (4 km)
 	stop_barrels						= ai.BarrelsStopMode.NONE,
 
 	damage_emp							= 1000,
@@ -2022,7 +2022,7 @@ Def.Projectile_StasisGun_Prec =
 	
 	detonation_radius					= 1,
 
-	detonate_on_distance				= 15,
+	detonate_on_distance				= 25,	-- unofficial server: EMI fuse 15 -> 25 (250 m), Eisidisi 2026-12-15
 
 	flare_color							= "155 135 250 10",
 	flare_size							= 0.0,
@@ -2225,7 +2225,7 @@ Spell.Spell_HackWeapon_Prec =
 	aura 								= ai.Aura.HACKED_WEAPON,
 	aura_target							= ai.SpellTarget.HOLDER,
 
-	target_range						= 150,
+	target_range						= 400, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 150 -> 400 (4 km)
 	
 	duration 							= 8,
 
@@ -2506,7 +2506,7 @@ Spell.Spell_Pulsar_Prec_L =
 	inherit								= "Spell_Pulsar_Prec_M",
 	
 	aura_param							= 1500,
-	aura_range							= 120,
+	aura_range							= 180,	-- unofficial server: Predator pulsar 120 -> 180 (1800 m), Eisidisi 2026-12-15
 	
 	duration 							= 12,
 	period 								= 1,
@@ -2530,7 +2530,7 @@ Def.Module_Pulsar_Prec_H =
 	class								= "ActiveModule",
 	in_editor							= false,
 
-	cooldown 							= 13,
+	cooldown 							= 60, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 13 -> 60
 	energy_cost							= 100,
 	spell								= "Spell_Pulsar_Prec_H",
 	
@@ -2546,8 +2546,15 @@ Spell.Spell_Pulsar_Prec_H =
 {
 	inherit								= "Spell_Pulsar_Prec_M",
 	
-	aura_param							= 1600,
-	aura_range							= 150,
+	aura_param							= 3000, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 1600 -> 3000
+	-- the M aura_target without misc = VISIBLE_BY_HOLDER: every enemy within the range
+	aura_target =
+	{
+		class = ai.SpellTargetClass.SHIP + ai.SpellTargetClass.VITALPOINT_TURRET + ai.SpellTargetClass.TURRET + ai.SpellTargetClass.CARGOSHIP + ai.SpellTargetClass.TORPEDO + ai.SpellTargetClass.OWNED_BY_SHIP + ai.SpellTargetClass.BATTLE_STATION + ai.SpellTargetClass.GUIDED_DRONE,
+		relationship = ai.SpellTargetRelationship.ENEMY,
+		area = ai.SpellTargetArea.AROUND,
+	},
+	aura_range							= 3000, -- unofficial server: owner 2026-12-16 (LEVIATHAN_MODULES.md "Моё") 150 -> 3000 (30 km)
 	
 	duration 							= 12,
 	period 								= 1,
