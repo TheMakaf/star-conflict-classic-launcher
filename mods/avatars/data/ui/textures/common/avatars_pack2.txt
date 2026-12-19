@@ -323,8 +323,8 @@ Texture
 Texture
 {
 	name		"avatar_19"
-	fileName	"ui\textures\interation_2\avatars"
-	rect		"469 351 110 110"
+	fileName	"ui\textures\avatars\st_19"
+	rect		"0 0 110 110"
 }
 
 Texture
@@ -526,8 +526,8 @@ Texture
 Texture
 {
 	name		"avatar_46"
-	fileName	"ui\textures\interation_2\avatars"
-	rect		"700 119 110 110"
+	fileName	"ui\textures\avatars\st_66"
+	rect		"0 0 110 110"
 }
 
 Texture
@@ -582,8 +582,8 @@ Texture
 Texture
 {
 	name		"avatar_54"
-	fileName	"ui\textures\interation_2\avatars"
-	rect		"587 812 110 110"
+	fileName	"ui\textures\avatars\st_74"
+	rect		"0 0 110 110"
 }
 
 Texture
@@ -715,8 +715,8 @@ Texture
 Texture
 {
 	name		"avatar_106"
-	fileName	"ui\textures\interation_2\avatars"
-	rect		"1051 235 110 110"
+	fileName	"ui\textures\avatars\st_106"
+	rect		"0 0 110 110"
 }
 
 Texture
