@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.1.3.0")]
-[assembly: AssemblyFileVersion("1.1.3.0")]
+[assembly: AssemblyVersion("1.1.4.0")]
+[assembly: AssemblyFileVersion("1.1.4.0")]
 
 namespace SCCommunitySetup
 {
@@ -238,20 +238,31 @@ namespace SCCommunitySetup
             side.Controls.Add(new Label { Text = SetupForm.ServerName, Size = new Size(242, 58), Font = new Font("Segoe UI Semibold", 11F), ForeColor = Color.White, Location = new Point(18, 45) });
             status.Text = UiText.T("Проверка…", "Checking…");
             status.AutoSize = false;
-            status.Size = new Size(240, 46);
+            status.Size = new Size(240, 40);
             status.Location = new Point(18, 116);
             status.ForeColor = Color.FromArgb(150, 170, 190);
             side.Controls.Add(status);
             CheckBox longWait = MakeOptionBox(UiText.T("Дольше ждать игроков в PvP\n(до 5 мин)", "Wait longer for PvP players\n(up to 5 min)"),
-                PvpFlags.LongWaitEnabled, 158, PvpFlags.LongWaitKey, UiText.T(
+                PvpFlags.LongWaitEnabled, 156, PvpFlags.LongWaitKey, UiText.T(
                 "PvP-бой только из игроков с этой галкой добирается ботами через ~5 минут вместо 1.\nЕсли в бою есть игрок без галки, бой начинается как обычно.\nДействует со следующего запуска игры.",
                 "A PvP game of players with this box only is filled with bots after ~5 minutes instead of 1.\nIf a player without it is in the game, it starts as usual.\nTakes effect from the next game start."));
             side.Controls.Add(longWait);
             CheckBox soloVsSquads = MakeOptionBox(UiText.T("Готов играть в соло\nпротив звеньев", "Ready to play solo\nagainst squads"),
-                PvpFlags.SoloVsSquadsEnabled, 198, PvpFlags.SoloVsSquadsKey, UiText.T(
+                PvpFlags.SoloVsSquadsEnabled, 190, PvpFlags.SoloVsSquadsKey, UiText.T(
                 "Если в PvP ждёт звено, а живых соперников для тебя нет, ты попадёшь в бой против этого звена (вместо ботов в его команде соперников), а не в отдельный бой с ботами.\nНапример, звено из 3 против тебя и 3 ботов.\nДействует со следующего запуска игры.",
                 "If a squad is waiting in PvP and there are no live opponents for you, you join a battle against that squad (in place of its bot opponents) instead of a separate battle with bots.\nFor example, a squad of 3 against you and 3 bots.\nTakes effect from the next game start."));
             side.Controls.Add(soloVsSquads);
+            // 1.1.4: "classic hangar": the normal station hangars instead of the New Year one (a line in gameplaywnd.lua,
+            // see ClassicHangar); without this launcher nothing changes.
+            CheckBox classicHangar = MakeOptionBox(UiText.T("Обычный ангар\n(без новогоднего)", "Normal hangar\n(no New Year one)"),
+                ClassicHangar.Enabled, 224, ClassicHangar.SettingKey, UiText.T(
+                "Вместо новогоднего ангара загружается обычный ангар твоей станции.\nДействует со следующего запуска игры через лаунчер.",
+                "Loads the normal hangar of your station instead of the New Year one.\nTakes effect from the next game start from the launcher."));
+            classicHangar.CheckedChanged += delegate {
+                try { if (IsGameAvailable()) ClassicHangar.Ensure(Path.GetFullPath(gamePath.Text.Trim()), classicHangar.Checked); }
+                catch (Exception ex) { status.Text = ex.Message; }
+            };
+            side.Controls.Add(classicHangar);
             // 1.1: game tunnel block under the news and the server panel (only the game server's addresses go through it):
             // one UAC installs a service, then it is automatic. The hidden check box keeps the on/off logic of the test builds.
             CheckBox tunnel = new CheckBox { Checked = LauncherSettings.GetBoolean(GameTunnel.SettingKey, false) && GameTunnel.Installed(), Visible = false };
@@ -325,11 +336,11 @@ namespace SCCommunitySetup
             };
             tunnelButton.Click += delegate { if (!tunnelBusy) tunnel.Checked = !tunnel.Checked; };
             Button check = MakeButton(UiText.T("ПРОВЕРИТЬ ОБНОВЛЕНИЯ", "CHECK FOR UPDATES"), Color.FromArgb(32, 64, 87));
-            check.Location = new Point(18, 242); check.Size = new Size(242, 38);
+            check.Location = new Point(18, 262); check.Size = new Size(242, 34);
             check.Click += async delegate { await CheckAndApplyAsync(true); };
             side.Controls.Add(check);
             play = MakeButton(UiText.T("ИГРАТЬ", "PLAY"), Color.FromArgb(184, 129, 39));
-            play.Location = new Point(18, 288); play.Size = new Size(242, 42);
+            play.Location = new Point(18, 300); play.Size = new Size(242, 40);
             play.Click += async delegate { await PlayAsync(); };
             side.Controls.Add(play);
 
@@ -558,7 +569,7 @@ namespace SCCommunitySetup
                 string updateResult = await Task.Run(() => {
                     // Mods first: loginwnd.lua is one of them, the preset then sets the configured address in it.
                     try { return ModUpdater.ApplyConfigured(root, (i, n) => ShowSourceStatus(i, n)); }
-                    finally { LauncherMode.EnsurePreset(root); PvpFlags.Ensure(root); VersionTag.Ensure(root, true); }
+                    finally { LauncherMode.EnsurePreset(root); PvpFlags.Ensure(root); VersionTag.Ensure(root, true); ClassicHangar.Ensure(root, ClassicHangar.Enabled); }
                 });
                 lastCheckOk = DateTime.UtcNow; lastCheckRoot = root;
                 status.ForeColor = Color.FromArgb(89, 205, 124);
@@ -657,7 +668,7 @@ namespace SCCommunitySetup
         {
             LauncherSettings.Set(GameTunnel.SettingKey, "false");
             if (!GameTunnel.Installed()) return;
-            // 1.1.3 (support report 2026-12-17): switching off only saved the setting, a running tunnel stayed up and the next games
+            // 1.1.3 (fire.warrior 2026-12-17): switching off only saved the setting, a running tunnel stayed up and the next games
             // still went through it. Without a game it stops at once; during a game it stops when the game closes (timer / wrapper).
             if (GameTunnel.IsUp())
             {
@@ -686,7 +697,7 @@ namespace SCCommunitySetup
                 status.Text = UiText.T("Проверяем связь с сервером…", "Checking the connection to the server…");
                 bool blocked = await Task.Run(() => GameTunnel.LooksBlocked());
                 if (!blocked) return true;
-                // 1.1.2 (2026-12-14, a player saw the tunnel offer during a restart): a server that is down is not a blocked provider.
+                // 1.1.2 (owner 2026-12-14, a player saw the tunnel offer during a restart): a server that is down is not a blocked provider.
                 // The site's /api/status (pushed by the server every 2 min) says whether the server is up; if it is down or the
                 // status is stale, say so instead of offering the tunnel. If the site cannot be reached, keep the old behaviour.
                 int server = await Task.Run(() => ServerStatus());
@@ -1225,6 +1236,7 @@ namespace SCCommunitySetup
             int restoredFiles = ModUpdater.RestoreOriginals(root);
             PvpFlags.Ensure(root, false, false);
             VersionTag.Ensure(root, false);
+            ClassicHangar.Ensure(root, false);
             WriteLog(UiText.T("Возвращено исходных файлов игры: ", "Game files restored: ") + restoredFiles + ".");
             string text = File.ReadAllText(loginFile, Encoding.UTF8);
             string cleaned = RestoreBuiltInServers(RemovePreset(text));
@@ -1340,7 +1352,7 @@ namespace SCCommunitySetup
                 // 1.0.1: a network failure no longer blocks the game: the mods installed earlier stay in place.
                 try { ModUpdater.ApplyConfigured(gameRoot); }
                 catch (Exception ex) { WriteLauncherLog("Mod update failed, starting the game anyway: " + ex.Message); }
-                finally { EnsurePreset(gameRoot); PvpFlags.Ensure(gameRoot); VersionTag.Ensure(gameRoot, true); }
+                finally { EnsurePreset(gameRoot); PvpFlags.Ensure(gameRoot); VersionTag.Ensure(gameRoot, true); ClassicHangar.Ensure(gameRoot, ClassicHangar.Enabled); }
 
                 GameTunnel.StartForGame();   // RU test: no-op unless the box is ticked
                 ProcessStartInfo start = new ProcessStartInfo();
@@ -1927,6 +1939,71 @@ namespace SCCommunitySetup
         }
     }
 
+    // 1.1.4: "classic hangar". The New Year mod sets hangar_level_name = "mainmenu_christmas" for the 4 home stations in
+    // zones.lua. With the box ticked the launcher deletes those 4 lines after the mod update, so the client is exactly as
+    // without the New Year hangar (a Lua override of the hangar choice left a stray destroyer in the hangar: test build 1-2).
+    // zones.lua is a mod file: the launcher remembers which manifest hash it stripped and the hash of the result
+    // (classic-hangar.txt in the state folder), so the stripped file is not downloaded again while the box is on. With the
+    // box off the hash no longer matches and the next mod update (at every game start) puts the New Year file back.
+    // Outside the New Year the manifest file has no such lines and nothing is changed. Never throws.
+    internal static class ClassicHangar
+    {
+        internal const string SettingKey = "ClassicHangar";
+        private const string ZonesRelative = @"data\gamedata\def\ex\zones.lua";
+        private static readonly Regex Christmas = new Regex(
+            "(?m)^SpaceZone\\.(Empire_HomeWorld|Federation_HomeWorld|Jericho_HomeWorld|Precursor_Zona3)\\.hangar_level_name=\"mainmenu_christmas\"[ \\t]*\\r?\\n");
+        // test builds 1-2 of 1.1.4 appended a Lua line to gameplaywnd.lua: removed on every run
+        private const string OldRelativePath = @"data\ui\scripts\windows\gameplaywnd.lua";
+        private static readonly Regex OldLine = new Regex("(?m)^[^\\r\\n]*-- SC-Launcher classic hangar\\r?\\n?");
+
+        internal static bool Enabled { get { return LauncherSettings.GetBoolean(SettingKey, false); } }
+
+        private static string RecordPath() { return Path.Combine(ModUpdater.StateRoot(), "classic-hangar.txt"); }
+
+        // ModUpdater: keep the stripped zones.lua instead of downloading the manifest file again.
+        internal static bool KeepsModFile(string relative, string target, string expectedHash)
+        {
+            try
+            {
+                if (!Enabled || !String.Equals(relative, ZonesRelative, StringComparison.OrdinalIgnoreCase)) return false;
+                string record = RecordPath();
+                if (!File.Exists(record)) return false;
+                string[] f = File.ReadAllText(record).Trim().Split('\t');
+                return f.Length == 2 && f[0] == expectedHash && f[1] == ModUpdater.Sha256(target);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        internal static void Ensure(string gameRoot, bool on)
+        {
+            try
+            {
+                string old = Path.Combine(gameRoot, OldRelativePath);
+                if (File.Exists(old))
+                {
+                    byte[] raw = File.ReadAllBytes(old);
+                    bool bom = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+                    string text = new UTF8Encoding(false).GetString(raw, bom ? 3 : 0, raw.Length - (bom ? 3 : 0));
+                    string cleaned = OldLine.Replace(text, "");
+                    if (cleaned != text) File.WriteAllText(old, cleaned, new UTF8Encoding(bom));
+                }
+                string record = RecordPath();
+                if (!on) { if (File.Exists(record)) File.Delete(record); return; }
+                string zones = Path.Combine(gameRoot, ZonesRelative);
+                if (!File.Exists(zones)) return;
+                Encoding bytes = Encoding.GetEncoding(28591);   // byte-safe: zones.lua is cp1251
+                string content = File.ReadAllText(zones, bytes);
+                if (!Christmas.IsMatch(content)) return;   // already stripped (record kept) or no New Year hangar
+                string sourceHash = ModUpdater.Sha256(zones);
+                File.WriteAllText(zones, Christmas.Replace(content, ""), bytes);
+                File.WriteAllText(record, sourceHash + "\t" + ModUpdater.Sha256(zones));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     internal sealed class LauncherRelease
     {
         internal Version Version;
@@ -2178,7 +2255,7 @@ namespace SCCommunitySetup
                 string rootPrefix = Path.GetFullPath(gameRoot).TrimEnd('\\') + "\\";
                 if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Update path escapes the game directory: " + relative);
-                if (File.Exists(target) && Sha256(target) == expectedHash) continue;
+                if (File.Exists(target) && (Sha256(target) == expectedHash || ClassicHangar.KeepsModFile(relative, target, expectedHash))) continue;
 
                 string temp = target + ".scupdate.tmp";
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
@@ -2260,7 +2337,7 @@ namespace SCCommunitySetup
             return false;
         }
 
-        private static string StateRoot()
+        internal static string StateRoot()
         {
             string state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 @"Targem\StarConflict\community-server-preset");
@@ -2302,7 +2379,7 @@ namespace SCCommunitySetup
                 throw new InvalidDataException("Unsafe update path: " + path);
         }
 
-        private static string Sha256(string path)
+        internal static string Sha256(string path)
         {
             using (SHA256 sha = SHA256.Create())
             using (FileStream stream = File.OpenRead(path))
