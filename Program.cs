@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.1.4.0")]
-[assembly: AssemblyFileVersion("1.1.4.0")]
+[assembly: AssemblyVersion("1.1.5.0")]
+[assembly: AssemblyFileVersion("1.1.5.0")]
 
 namespace SCCommunitySetup
 {
@@ -300,10 +300,15 @@ namespace SCCommunitySetup
                 Location = new Point(18, 33), Size = new Size(700, 54), ForeColor = Color.FromArgb(205, 220, 232), Font = new Font("Segoe UI", 9F),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             });
+            // 1.1.5 (SC-287, a player's request): tunnel settings in a small window: server (auto / Riga / fallback) and protocol
+            Button tunnelSettings = MakeButton(UiText.T("НАСТРОЙКИ ТУННЕЛЯ", "TUNNEL SETTINGS"), Color.FromArgb(32, 64, 87));
+            tunnelSettings.Location = new Point(740, 42); tunnelSettings.Size = new Size(220, 26); tunnelSettings.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            tunnelSettings.Click += delegate { using (TunnelSettingsForm f = new TunnelSettingsForm()) f.ShowDialog(this); };
+            tunnelPanel.Controls.Add(tunnelSettings);
             Button tunnelButton = MakeButton(UiText.T("ВКЛЮЧИТЬ", "TURN ON"), Color.FromArgb(32, 64, 87));
-            tunnelButton.Location = new Point(740, 14); tunnelButton.Size = new Size(220, 36); tunnelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            tunnelButton.Location = new Point(740, 8); tunnelButton.Size = new Size(220, 30); tunnelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             tunnelPanel.Controls.Add(tunnelButton);
-            Label tunnelState = new Label { Location = new Point(740, 56), Size = new Size(230, 30), Font = new Font("Segoe UI", 9F), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            Label tunnelState = new Label { Location = new Point(740, 72), Size = new Size(240, 18), AutoEllipsis = true, Font = new Font("Segoe UI", 9F), Anchor = AnchorStyles.Top | AnchorStyles.Right };
             tunnelPanel.Controls.Add(tunnelState);
             Action refreshTunnel = () => {
                 bool on = tunnel.Checked;
@@ -697,7 +702,7 @@ namespace SCCommunitySetup
                 status.Text = UiText.T("Проверяем связь с сервером…", "Checking the connection to the server…");
                 bool blocked = await Task.Run(() => GameTunnel.LooksBlocked());
                 if (!blocked) return true;
-                // 1.1.2 (owner 2026-12-14, a player saw the tunnel offer during a restart): a server that is down is not a blocked provider.
+                // 1.1.2 (owner 2026-12-14, hurh54 saw the tunnel offer during a restart): a server that is down is not a blocked provider.
                 // The site's /api/status (pushed by the server every 2 min) says whether the server is up; if it is down or the
                 // status is stale, say so instead of offering the tunnel. If the site cannot be reached, keep the old behaviour.
                 int server = await Task.Run(() => ServerStatus());
@@ -840,6 +845,61 @@ namespace SCCommunitySetup
             Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("SCAppIcon.ico");
             if (stream == null) return SystemIcons.Application;
             using (stream) using (Icon icon = new Icon(stream)) return (Icon)icon.Clone();
+        }
+    }
+
+    // 1.1.5: tunnel settings window (server and protocol); saved in launcher-config.ini, used at the next tunnel start
+    internal sealed class TunnelSettingsForm : Form
+    {
+        internal TunnelSettingsForm()
+        {
+            Text = UiText.T("Настройки туннеля", "Tunnel settings");
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(440, 330);
+            BackColor = Color.FromArgb(18, 40, 58); ForeColor = Color.FromArgb(205, 220, 232); Font = new Font("Segoe UI", 9.5F);
+            string srv = GameTunnel.Choice(GameTunnel.ServerKey, GameTunnel.ServerChoices), pro = GameTunnel.Choice(GameTunnel.ProtoKey, GameTunnel.ProtoChoices);
+            // two groups of radio buttons, each in its own panel so they switch independently
+            Func<string, int, Label> head = (t, top) => new Label { Text = t, AutoSize = true, Location = new Point(16, top), ForeColor = Color.FromArgb(232, 170, 60), Font = new Font("Segoe UI Semibold", 10F) };
+            Func<string, bool, int, RadioButton> opt = (t, on, top) => new RadioButton { Text = t, Checked = on, AutoSize = true, Location = new Point(26, top) };
+            Controls.Add(head(UiText.T("Сервер туннеля", "Tunnel server"), 14));
+            RadioButton sAuto = opt(UiText.T("Автоматически (первый доступный)", "Automatic (first one that answers)"), srv == "auto", 0);
+            RadioButton sRiga = opt(UiText.T("Рига", "Riga"), srv == "riga", 26);
+            RadioButton sFall = opt(UiText.T("Запасной сервер", "Fallback server"), srv == "contabo", 52);
+            Panel p1 = new Panel { Location = new Point(0, 40), Size = new Size(440, 80) };
+            p1.Controls.AddRange(new Control[] { sAuto, sRiga, sFall });
+            Controls.Add(p1);
+            Controls.Add(head(UiText.T("Протокол", "Protocol"), 130));
+            RadioButton pAuto = opt(UiText.T("Hysteria2 (рекомендуется)", "Hysteria2 (recommended)"), pro == "auto", 0);
+            RadioButton pVless = opt(UiText.T("Только VLESS", "VLESS only"), pro == "vless", 26);
+            Panel p2 = new Panel { Location = new Point(0, 156), Size = new Size(440, 54) };
+            p2.Controls.AddRange(new Control[] { pAuto, pVless });
+            RadioButton pBbr = null, pSys = null, pSplit = null; int extra = 0;
+#if LAUNCHER_TEST
+            // SC-287 tests: Hysteria2 with BBR instead of the fixed 20 Mbit/s, and with the "system" network stack of the adapter
+            pBbr = opt("TEST: Hysteria2 + BBR", pro == "hy2bbr", 52);
+            pSys = opt("TEST: Hysteria2 + stack system", pro == "hy2sys", 78);
+            pSplit = opt("TEST: TCP via VLESS + UDP via Hysteria2", pro == "hy2split", 104);
+            p2.Controls.AddRange(new Control[] { pBbr, pSys, pSplit });
+            extra = 78; p2.Height = 132; ClientSize = new Size(ClientSize.Width, ClientSize.Height + 78);
+            foreach (Control c in Controls) if (c.Top >= 210 && c != p2) c.Top += 78;
+#endif
+            Controls.Add(p2);
+            Controls.Add(new Label {
+                Text = UiText.T("Если Hysteria2 недоступна, туннель сам перейдёт на VLESS. Если игра вылетает или лагает, попробуйте другой сервер или «Только VLESS». Применяется со следующего запуска игры.",
+                                "If Hysteria2 is not available, the tunnel switches to VLESS by itself. If the game drops or lags, try another server or \"VLESS only\". Applies from the next game start."),
+                Location = new Point(16, 218 + extra), Size = new Size(410, 52), ForeColor = Color.FromArgb(150, 170, 190), Font = new Font("Segoe UI", 8.5F)
+            });
+            Button ok = new Button { Text = UiText.T("Сохранить", "Save"), Location = new Point(220, 290 + extra), Size = new Size(100, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(32, 64, 87) };
+            Button cancel = new Button { Text = UiText.T("Отмена", "Cancel"), Location = new Point(326, 290 + extra), Size = new Size(100, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(32, 64, 87), DialogResult = DialogResult.Cancel };
+            ok.Click += delegate {
+                LauncherSettings.Set(GameTunnel.ServerKey, sRiga.Checked ? "riga" : sFall.Checked ? "contabo" : "auto");
+                LauncherSettings.Set(GameTunnel.ProtoKey, pVless.Checked ? "vless" : pBbr != null && pBbr.Checked ? "hy2bbr" : pSys != null && pSys.Checked ? "hy2sys" : pSplit != null && pSplit.Checked ? "hy2split" : "auto");
+                LauncherMode.WriteLauncherLog("Tunnel: settings " + String.Join(", ", GameTunnel.ChoiceArgs()));
+                // not in a game: restart the tunnel now so the next PLAY uses the new choice at once
+                if (!GameTunnel.GameRunning() && GameTunnel.ServiceRunning()) GameTunnel.StopService();
+                DialogResult = DialogResult.OK; Close();
+            };
+            Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
         }
     }
 
@@ -2405,9 +2465,15 @@ namespace SCCommunitySetup
         internal const string UninstallArg = "--tunnel-uninstall";
         internal const string AdapterName = "sc-game-tunnel";
         internal static readonly string[] GameHosts = { "57.131.200.242", "146.59.99.98" };
+#if LAUNCHER_TEST
+        // SC-287: tester builds read their own signed list (tunnel-test.txt, with the HY2 line) so released launchers stay on VLESS
+        internal const string ListName = "tunnel-test.txt";
+#else
+        internal const string ListName = "tunnel.txt";
+#endif
         internal static readonly string[] ListSources = {
-            "https://sc.profit-cat.com/tunnel/tunnel.txt",
-            "https://star-conflict.my1.ru/tunnel/tunnel.txt"
+            "https://sc.profit-cat.com/tunnel/" + ListName,
+            "https://star-conflict.my1.ru/tunnel/" + ListName
         };
 
         internal static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SC-Tunnel"); } }
@@ -2654,6 +2720,20 @@ namespace SCCommunitySetup
             catch (System.ComponentModel.Win32Exception) { return -1; }
         }
 
+        // 1.1.5: the player's choice in "Settings" (launcher-config.ini), handed to the service as start arguments
+        internal const string ServerKey = "TunnelServer", ProtoKey = "TunnelProtocol";
+        internal static readonly string[] ServerChoices = { "auto", "riga", "contabo" };
+        internal static readonly string[] ProtoChoices = { "auto", "vless", "hy2bbr", "hy2sys", "hy2split" };   // the last three: SC-287 tests (tester builds only)
+        internal static string Choice(string key, string[] allowed)
+        {
+            string v = (LauncherSettings.Get(key) ?? "").Trim().ToLowerInvariant();
+            return allowed.Contains(v) ? v : "auto";
+        }
+        internal static string[] ChoiceArgs()
+        {
+            return new[] { "server=" + Choice(ServerKey, ServerChoices), "proto=" + Choice(ProtoKey, ProtoChoices) };
+        }
+
         internal static bool StartService(string arg)
         {
             try
@@ -2662,7 +2742,10 @@ namespace SCCommunitySetup
                 {
                     if (sc.Status == System.ServiceProcess.ServiceControllerStatus.Running) return true;
                     if (sc.Status == System.ServiceProcess.ServiceControllerStatus.StopPending) sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
-                    if (arg == null) sc.Start(); else sc.Start(new[] { arg });
+                    List<string> a = new List<string>();
+                    if (arg != null) a.Add(arg);
+                    a.AddRange(ChoiceArgs());
+                    if (a.Count == 0) sc.Start(); else sc.Start(a.ToArray());
                     return true;
                 }
             }
@@ -2872,7 +2955,7 @@ namespace SCCommunitySetup
         {
             StringBuilder b = new StringBuilder();
             b.AppendLine("SC Launcher support report " + DateTime.Now.ToString("s") + ", launcher " + LauncherSelfUpdate.Current.ToString(3) + LauncherSelfUpdate.Mark + ", " + Environment.OSVersion);
-            b.AppendLine("tunnel setting: " + LauncherSettings.GetBoolean(SettingKey, false) + ", service installed: " + Installed() + ", state: " + String.Join(" | ", ReadState()));
+            b.AppendLine("tunnel setting: " + LauncherSettings.GetBoolean(SettingKey, false) + ", " + String.Join(", ", ChoiceArgs()) + ", service installed: " + Installed() + ", state: " + String.Join(" | ", ReadState()));
             try
             {
                 foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
@@ -2945,7 +3028,7 @@ namespace SCCommunitySetup
 
         internal static TunnelList Load()
         {
-            string cache = Path.Combine(GameTunnel.Dir, "tunnel.txt");
+            string cache = Path.Combine(GameTunnel.Dir, GameTunnel.ListName);
             foreach (string src in GameTunnel.ListSources)
             {
                 try
@@ -3005,9 +3088,16 @@ namespace SCCommunitySetup
 
         internal TunnelService() { ServiceName = GameTunnel.ServiceName; CanStop = true; AutoLog = false; }
 
+        private string wantServer = "auto", wantProto = "auto";
+
         protected override void OnStart(string[] args)
         {
             bool prepareOnly = args != null && args.Length > 0 && args[0] == "prepare";
+            foreach (string a in args ?? new string[0])
+            {   // only known values; anything else stays "auto"
+                if (a.StartsWith("server=") && GameTunnel.ServerChoices.Contains(a.Substring(7))) wantServer = a.Substring(7);
+                if (a.StartsWith("proto=") && GameTunnel.ProtoChoices.Contains(a.Substring(6))) wantProto = a.Substring(6);
+            }
             new System.Threading.Thread(() => Run(prepareOnly)) { IsBackground = true }.Start();
         }
 
@@ -3026,27 +3116,29 @@ namespace SCCommunitySetup
                 TunnelList list = TunnelList.Load();
                 EnsureComponent(list);
                 GameTunnel.WriteState("starting", "");
-                server = PickServer(list);
+                GameTunnel.Log("choice: server " + wantServer + ", protocol " + wantProto);
+                server = PickServer(list, wantServer);
                 if (server == null) throw new InvalidOperationException(UiText.T("серверы туннеля недоступны", "tunnel servers unreachable"));
-                string[] hy2;
-                list.Hy2.TryGetValue(server[1], out hy2);
-                WriteConfig(server, hy2);
+                string[] hy2 = null;
+                if (wantProto != "vless") list.Hy2.TryGetValue(server[1], out hy2);
+                WriteConfig(server, hy2, wantProto);
                 FileInfo tl = new FileInfo(GameTunnel.TunnelLog);
                 if (tl.Exists && tl.Length > 5 * 1024 * 1024) tl.Delete();
                 StartBox();
                 string via = "vless";
                 if (hy2 != null)
-                {   // the game's UDP goes through Hysteria2 (UDP/QUIC: no head-of-line blocking on lossy routes) if it passes here
+                {   // SC-287: all game traffic (TCP to the login server / Shard / chat and the battle UDP) goes through Hysteria2
+                    // (UDP/QUIC: a lost packet does not stall the rest, a short cut on the route does not drop the connection) if it passes here
                     if (ProbeHy2()) via = "hy2";
                     else
                     {
-                        GameTunnel.Log("hysteria2 probe failed, game UDP falls back to vless");
+                        GameTunnel.Log("hysteria2 probe failed, the game falls back to vless");
                         try { box.Kill(); box.WaitForExit(5000); } catch { }
-                        WriteConfig(server, null);
+                        WriteConfig(server, null, wantProto);
                         StartBox();
                     }
                 }
-                GameTunnel.Log("game UDP via " + via);
+                GameTunnel.Log("game via " + via);
                 if (prepareOnly)
                 {   // warm-up: the very first adapter creation installs the wintun driver and is slow; do it now, not at PLAY
                     Cleanup();
@@ -3056,7 +3148,7 @@ namespace SCCommunitySetup
                 }
                 foreach (string h in GameTunnel.GameHosts)
                     GameTunnel.RunTool("netsh.exe", "interface ipv4 add route prefix=" + h + "/32 interface=\"" + GameTunnel.AdapterName + "\" nexthop=0.0.0.0 metric=1 store=active");
-                GameTunnel.WriteState("up", server[1] + (via == "hy2" ? " + UDP" : ""));
+                GameTunnel.WriteState("up", server[1] + (via == "hy2" ? " (HY2)" : ""));
                 DateTime lastGame = DateTime.UtcNow;
                 while (!stopping)
                 {
@@ -3176,9 +3268,9 @@ namespace SCCommunitySetup
             return false;
         }
 
-        private static string[] PickServer(TunnelList list)
-        {
-            foreach (string[] s in list.Servers)
+        private static string[] PickServer(TunnelList list, string want)
+        {   // a chosen server is the only one tried (a player whose ISP lets the handshake through but not the data needs that)
+            foreach (string[] s in list.Servers.Where(x => want == "auto" || x[1] == want))
             {
                 try
                 {
@@ -3195,23 +3287,25 @@ namespace SCCommunitySetup
         // own subnet) looped back into the tunnel and burned 5 cores (armolight 2026-12-03, 846k log lines in 20 s).
         private const string DropRest = "{\"ip_cidr\": [\"0.0.0.0/0\", \"::/0\"], \"action\": \"reject\", \"method\": \"drop\"}";
 
-        private static void WriteConfig(string[] s, string[] hy)
+        private static void WriteConfig(string[] s, string[] hy, string proto)
         {
             string routes = String.Join(", ", GameTunnel.GameHosts.Select(h => "\"" + h + "/32\""));
             string hyOut = hy == null ? "" :
-"    {\"type\": \"hysteria2\", \"tag\": \"game-udp\", \"server\": \"" + s[2] + "\", \"server_port\": " + Int32.Parse(hy[2]) + ", \"password\": \"" + hy[3] + "\", \"up_mbps\": 20, \"down_mbps\": 20,\n" +
+"    {\"type\": \"hysteria2\", \"tag\": \"game-udp\", \"server\": \"" + s[2] + "\", \"server_port\": " + Int32.Parse(hy[2]) + ", \"password\": \"" + hy[3] + "\"," + (proto == "hy2bbr" ? "" : " \"up_mbps\": 20, \"down_mbps\": 20,") + "\n" +
 "     \"obfs\": {\"type\": \"salamander\", \"password\": \"" + hy[4] + "\"},\n" +
 "     \"tls\": {\"enabled\": true, \"server_name\": \"" + s[7] + "\", \"alpn\": [\"h3\"], \"certificate_public_key_sha256\": [\"" + hy[5] + "\"]}},\n";
             string probeIn = hy == null ? "" : ",\n    {\"type\": \"direct\", \"tag\": \"probe-hy2\", \"listen\": \"127.0.0.1\", \"listen_port\": " + Hy2ProbePort + ", \"override_address\": \"" + GameTunnel.GameHosts[0] + "\", \"override_port\": 3801}";
             string rules = hy == null
                 ? "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game\"}"
                 : "{\"inbound\": [\"probe-hy2\"], \"action\": \"route\", \"outbound\": \"game-udp\"}, " +
-                  "{\"ip_cidr\": [" + routes + "], \"network\": [\"udp\"], \"action\": \"route\", \"outbound\": \"game-udp\"}, " +
-                  "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game\"}";
+                  (proto == "hy2split"   // SC-287 test: TCP (login, hangar, chat) via VLESS, only the battle UDP via Hysteria2
+                    ? "{\"ip_cidr\": [" + routes + "], \"network\": [\"udp\"], \"action\": \"route\", \"outbound\": \"game-udp\"}, " +
+                      "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game\"}"
+                    : "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game-udp\"}");   // SC-287: TCP and UDP
             string json =
 "{\n" +
 "  \"log\": {\"level\": \"warn\", \"timestamp\": true, \"output\": \"tunnel.log\"},\n" +
-"  \"inbounds\": [\n    {\"type\": \"tun\", \"tag\": \"tun-in\", \"interface_name\": \"" + GameTunnel.AdapterName + "\", \"address\": [\"172.19.77.1/30\"], \"mtu\": " + (hy == null ? 1400 : 1150) + ", \"auto_route\": false, \"stack\": \"gvisor\"}" + probeIn + "\n  ],\n" +
+"  \"inbounds\": [\n    {\"type\": \"tun\", \"tag\": \"tun-in\", \"interface_name\": \"" + GameTunnel.AdapterName + "\", \"address\": [\"172.19.77.1/30\"], \"mtu\": 1400, \"auto_route\": false, \"stack\": \"" + (hy != null ? "system" : "gvisor") + "\"}" + probeIn + "\n  ],\n" +
 "  \"outbounds\": [\n" +
 "    {\"type\": \"vless\", \"tag\": \"game\", \"server\": \"" + s[2] + "\", \"server_port\": " + Int32.Parse(s[3]) + ", \"uuid\": \"" + s[4] + "\", \"flow\": \"xtls-rprx-vision\", \"packet_encoding\": \"xudp\",\n" +
 "     \"tls\": {\"enabled\": true, \"server_name\": \"" + s[7] + "\", \"utls\": {\"enabled\": true, \"fingerprint\": \"chrome\"},\n" +
