@@ -5,6 +5,10 @@ Source code of **SC Launcher**, the launcher of *Star Conflict Europe - Unoffici
 The code is here so anyone can see what it does; the game files it installs are in
 [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
+**Download:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
+(from the [server's website](https://star-conflict-eu-server.mak17.workers.dev/)). Code signing: SignPath Foundation
+(see [Code signing policy](#code-signing-policy)).
+
 - `Program.cs`: the whole launcher (C#, .NET Framework 4, one file). Build steps: `BUILD.md`.
 - The client files it installs into the game's `data\` folder (login screen, avatars, corporation emblems,
   UI fixes, trade tax, Project Crystal) live in [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
@@ -45,6 +49,9 @@ Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/s
 Исходный код **SC Launcher**, лаунчера *Star Conflict Europe - Unofficial Server*
 (некоммерческий сервер сообщества). Здесь лежит код, чтобы каждый мог проверить,
 что он делает; файлы игры, которые он ставит, лежат в [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
+
+**Скачать:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
+(с [сайта сервера](https://star-conflict-eu-server.mak17.workers.dev/ru/)). Подпись кода: SignPath Foundation.
 
 - `Program.cs`: весь лаунчер (C#, .NET Framework 4, один файл). Сборка: `BUILD.md`.
 - Файлы клиента, которые он ставит в папку игры `data\`, лежат в отдельном репозитории
