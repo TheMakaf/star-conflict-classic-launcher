@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace SCCommunitySetup
 {
@@ -299,7 +299,7 @@ namespace SCCommunitySetup
             // 1.2: server and protocol are chosen in SC-Tunnel itself; an older service has no window of its own, so offer the update
             Button tunnelSettings = MakeButton("", Color.FromArgb(32, 64, 87));
             tunnelSettings.Location = new Point(740, 42); tunnelSettings.Size = new Size(220, 26); tunnelSettings.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            tunnelSettings.Click += delegate { if (GameTunnel.HasWindow()) GameTunnel.OpenWindow(); else GameTunnel.OpenPage(); };
+            tunnelSettings.Click += delegate { if (GameTunnel.HasWindow() && !GameTunnel.Broken()) GameTunnel.OpenWindow(); else GameTunnel.OpenPage(); };
             tunnelPanel.Controls.Add(tunnelSettings);
             Button tunnelButton = MakeButton(UiText.T("ВКЛЮЧИТЬ", "TURN ON"), Color.FromArgb(32, 64, 87));
             tunnelButton.Location = new Point(740, 8); tunnelButton.Size = new Size(220, 30); tunnelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -330,7 +330,7 @@ namespace SCCommunitySetup
                 }
                 bool have = GameTunnel.Installed();   // nothing to switch or set up without SC-Tunnel: only INSTALL
                 tunnelSettings.Visible = have;
-                tunnelSettings.Text = !have || GameTunnel.HasWindow() ? UiText.T("ОТКРЫТЬ SC-TUNNEL", "OPEN SC-TUNNEL") : UiText.T("ОБНОВИТЬ SC-TUNNEL", "UPDATE SC-TUNNEL");
+                tunnelSettings.Text = GameTunnel.Broken() ? UiText.T("ПЕРЕУСТАНОВИТЬ", "REINSTALL") : !have || GameTunnel.HasWindow() ? UiText.T("ОТКРЫТЬ SC-TUNNEL", "OPEN SC-TUNNEL") : UiText.T("ОБНОВИТЬ SC-TUNNEL", "UPDATE SC-TUNNEL");
                 tunnelPage.Visible = !have;
                 tunnelText.Text = !have
                     ? UiText.T("Игра не подключается или вылетает при входе в бой или открытый мир? Возможно, мешает провайдер. Поможет SC-Tunnel, бесплатная отдельная программа: ставится один раз, дальше всё само. Если игра и так работает, она не нужна.",
@@ -342,7 +342,7 @@ namespace SCCommunitySetup
                                "Off: the game connects directly. If it does not connect or drops when entering a battle or the open world, turn it on.");
                 tunnelButton.Text = !have ? UiText.T("УСТАНОВИТЬ", "INSTALL") : on ? UiText.T("ВЫКЛЮЧИТЬ", "TURN OFF") : UiText.T("ВКЛЮЧИТЬ", "TURN ON");
                 tunnelState.Text = "\u25CF " + (tunnelWaiting ? UiText.T("ждём установку SC-Tunnel", "waiting for SC-Tunnel") : on ? GameTunnel.Describe() : leftover ? UiText.T("выключится после игры", "stops after the game") : !have ? UiText.T("не установлен", "not installed") : UiText.T("выключен", "off"));
-                string st = leftover ? "stopping" : on && GameTunnel.Installed() ? GameTunnel.ReadState()[0] : "off";
+                string st = leftover ? "stopping" : on && GameTunnel.Installed() ? (GameTunnel.Broken() ? "error" : GameTunnel.ReadState()[0]) : "off";
                 tunnelState.ForeColor = st == "off" ? Color.FromArgb(150, 170, 190)
                                       : st == "error" ? Color.FromArgb(235, 95, 85)
                                       : (st == "up" || st == "ready" || st == "installed" || st == "stopped") ? Color.FromArgb(110, 205, 125)
@@ -1515,7 +1515,7 @@ namespace SCCommunitySetup
     {
         // Built-in values, so the exe works alone; a key in launcher-config.ini overrides them (an empty value disables).
         private static readonly Dictionary<string, string> Defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-            { "NewsFeedUrl", "https://star-conflict-eu-server.mak17.workers.dev/news.json https://sc.profit-cat.com/news.json" },
+            { "NewsFeedUrl", "https://star-conflict-eu-server.mak17.workers.dev/news.json https://sc.profit-cat.com/news.json https://star-conflict.my1.ru/news.json" },
             // 1.0.2: the RU mirror (plain HTTP, accepted only with a valid signature) second, the Contabo mirror last
             { "ModManifestUrl", "https://star-conflict-eu-server.mak17.workers.dev/sc-mods/manifest.txt https://star-conflict.my1.ru/sc-mods/manifest.txt https://sc.profit-cat.com/sc-mods/manifest.txt" }
         };
@@ -2523,7 +2523,7 @@ namespace SCCommunitySetup
                     return true;
                 }
             }
-            catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: start failed: " + ex.Message); return false; }
+            catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: start failed: " + ex.Message + (ex.InnerException == null ? "" : " " + ex.InnerException.Message)); return false; }
         }
 
         internal static bool ServiceRunning()
@@ -2563,8 +2563,12 @@ namespace SCCommunitySetup
             catch { }
         }
 
+        // the service exists, but its exe is gone: usually removed by an antivirus (a player's report 2026-12-21)
+        internal static bool Broken() { return Installed() && !File.Exists(Path.Combine(Dir, "SC-Tunnel-Service.exe")); }
+
         internal static string Describe()
         {
+            if (Broken()) return UiText.T("файл удалён антивирусом?", "file removed by antivirus?");
             if (!Installed()) return UiText.T("выключен", "off");
             string[] s = ReadState();
             if (ServiceOld() && !ServiceRunning()) return UiText.T("старая версия, обновите", "old version, please update");
@@ -2609,7 +2613,9 @@ namespace SCCommunitySetup
                 }
                 DateTime t0 = DateTime.UtcNow;
                 MoveOldChoice();
-                if (!StartService(null)) { Warn(UiText.T("Не удалось запустить туннель. Игра стартует без него.", "Could not start the tunnel. The game starts without it.")); return; }
+                if (!StartService(null)) { Warn(Broken()
+                    ? UiText.T("Файл туннеля пропал, скорее всего его удалил антивирус. Игра стартует без него.\nВерните файл из карантина и переустановите SC-Tunnel.", "The tunnel's file is gone, most likely an antivirus removed it. The game starts without it.\nRestore it from quarantine and reinstall SC-Tunnel.")
+                    : UiText.T("Не удалось запустить туннель. Игра стартует без него.", "Could not start the tunnel. The game starts without it.")); return; }
                 startedForGame = true;
                 DateTime lastStart = DateTime.UtcNow;
                 while ((DateTime.UtcNow - t0).TotalSeconds < 90)
