@@ -6,8 +6,8 @@ The code is here so anyone can see what it does; the game files it installs are 
 [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
 **Download:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
-(from the [server's website](https://star-conflict-eu-server.mak17.workers.dev/)). Code signing: SignPath Foundation
-(see [Code signing policy](#code-signing-policy)).
+(from the [server's website](https://star-conflict-eu-server.mak17.workers.dev/)).
+The exe has no digital signature, so Windows may say "Unknown publisher"; its SHA-256 is on the website.
 
 - `Program.cs`: the whole launcher (C#, .NET Framework 4, one file). Build steps: `BUILD.md`.
 - The client files it installs into the game's `data\` folder (login screen, avatars, corporation emblems,
@@ -20,25 +20,14 @@ in the manifest, keeps the originals and restores them with "Remove modification
 
 What it does on a player's PC:
 - downloads the mod manifest, the listed files and the news from the server's websites and checks every file by SHA-256;
-- only if the player ticks the tunnel box (players whose ISP blocks the server): installs the Windows service
-  "SC Game Tunnel" with one UAC prompt, downloads the tunnel component (sing-box) after a hash check and routes only the
-  game server's addresses through it while the game runs; turning it off offers to remove the service.
+- for players whose ISP blocks the server: starts and stops the Windows service of
+  [SC-Tunnel](https://github.com/TheMakaf/star-conflict-classic-tunnel), a separate program, if the player installed it. The
+  launcher itself installs no services and never asks for administrator rights.
 
 License: MIT (`LICENSE`).
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [TheMakaf](https://github.com/TheMakaf)
-- Approvers: [TheMakaf](https://github.com/TheMakaf)
-
-Releases are built from this repository by GitHub Actions (`.github/workflows/build.yml`); every signing request is
-approved by hand.
-
-Privacy: this program will not transfer any information to other networked systems unless specifically requested by the
-user or the person installing or operating it. It downloads files from the server's websites and, when the game runs,
-the game connects to the game server (through the tunnel only if the player turned it on).
+Privacy: the launcher only downloads files from the server's websites. In the game, the login screen it installs tells the
+game server which version of the client files the player has.
 
 Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/star_conflict_europe) · scservereurope@gmail.com
 
@@ -51,7 +40,8 @@ Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/s
 что он делает; файлы игры, которые он ставит, лежат в [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
 **Скачать:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
-(с [сайта сервера](https://star-conflict-eu-server.mak17.workers.dev/ru/)). Подпись кода: SignPath Foundation.
+(с [сайта сервера](https://star-conflict-eu-server.mak17.workers.dev/ru/)). У exe нет цифровой
+подписи, поэтому Windows может написать «Неизвестный издатель»; SHA-256 указан на сайте.
 
 - `Program.cs`: весь лаунчер (C#, .NET Framework 4, один файл). Сборка: `BUILD.md`.
 - Файлы клиента, которые он ставит в папку игры `data\`, лежат в отдельном репозитории
@@ -62,4 +52,4 @@ Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/s
 Нужна установленная через Steam игра Star Conflict. Лаунчер меняет только файлы из манифеста,
 сохраняет оригиналы и возвращает их кнопкой «Удалить модификацию».
 
-Лицензия: MIT (`LICENSE`). Подпись кода: бесплатно от SignPath.io, сертификат SignPath Foundation (подробности выше, в разделе Code signing policy).
+Лицензия: MIT (`LICENSE`).

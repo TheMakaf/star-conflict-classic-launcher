@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.1.5.0")]
-[assembly: AssemblyFileVersion("1.1.5.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace SCCommunitySetup
 {
@@ -29,10 +29,6 @@ namespace SCCommunitySetup
         [STAThread]
         private static int Main(string[] args)
         {
-            // game tunnel: the Windows service itself, and its elevated install/uninstall
-            if (args.Length == 1 && args[0] == GameTunnel.ServiceArg) { System.ServiceProcess.ServiceBase.Run(new TunnelService()); return 0; }
-            if (args.Length == 1 && args[0] == GameTunnel.InstallArg) return GameTunnel.Install();
-            if (args.Length == 1 && args[0] == GameTunnel.UninstallArg) return GameTunnel.Uninstall();
             LauncherSelfUpdate.CleanupOld();
             if (args.Length > 0)
                 return LauncherMode.Run(args);
@@ -95,6 +91,7 @@ namespace SCCommunitySetup
         private readonly Button play = new Button();
         private CheckBox tunnelBox;
         private DateTime tunnelNoGameSince = DateTime.UtcNow;
+        private bool tunnelWaiting;   // SC-Tunnel's page was opened from here, the switch turns on once the service exists
         private bool tunnelBusy;
         private readonly TextBox gamePath = new TextBox();
         private readonly Label newsTitle = new Label();
@@ -131,7 +128,7 @@ namespace SCCommunitySetup
             };
             top.Controls.Add(title);
             Label subtitle = new Label {
-                Text = "COMMUNITY LAUNCHER  •  UNOFFICIAL SERVER  •  v" + LauncherSelfUpdate.Current.ToString(3) + LauncherSelfUpdate.Mark + (GameTunnel.TestBuild ? "  •  RU TEST" : ""), AutoSize = true,
+                Text = "COMMUNITY LAUNCHER  •  UNOFFICIAL SERVER  •  v" + LauncherSelfUpdate.Current.ToString(3) + LauncherSelfUpdate.Mark, AutoSize = true,
                 Font = new Font("Segoe UI Semibold", 10F), ForeColor = Color.FromArgb(72, 202, 235),
                 Location = new Point(461, 82)
             };
@@ -263,8 +260,9 @@ namespace SCCommunitySetup
                 catch (Exception ex) { status.Text = ex.Message; }
             };
             side.Controls.Add(classicHangar);
-            // 1.1: game tunnel block under the news and the server panel (only the game server's addresses go through it):
-            // one UAC installs a service, then it is automatic. The hidden check box keeps the on/off logic of the test builds.
+            // game tunnel block under the news and the server panel (only the game server's addresses go through it). 1.2: the
+            // tunnel is installed by its own program SC-Tunnel; here it is only switched on and off. The hidden check box keeps the state.
+            GameTunnel.MoveOldChoice();
             CheckBox tunnel = new CheckBox { Checked = LauncherSettings.GetBoolean(GameTunnel.SettingKey, false) && GameTunnel.Installed(), Visible = false };
             tunnelBox = tunnel;
             Panel tunnelPanel = new Panel {
@@ -281,7 +279,7 @@ namespace SCCommunitySetup
             tunnelPanel.Resize += delegate { tunnelPanel.Invalidate(); };
             Controls.Add(tunnelPanel);
             // only in the Russian UI (the language switch restarts the launcher); in English only while the tunnel is on, so it can be turned off
-            if (UiText.IsEnglish && !tunnel.Checked) {
+            if (UiText.IsEnglish && !tunnel.Checked && !GameTunnel.Installed()) {
                 tunnelPanel.Visible = false;
                 // 1.1.1: never shrink the window here: the news and server panels are anchored to the bottom, so a smaller
                 // window cut off CHECK and PLAY (1.1.0, English UI). Give the hidden block's place to both panels instead.
@@ -293,24 +291,33 @@ namespace SCCommunitySetup
                 Text = UiText.T("РОССИЯ: ОБХОД БЛОКИРОВОК ДЛЯ ИГРЫ (ТЕСТ)", "RUSSIA: GAME CONNECTION FIX (TEST)"), AutoSize = true,
                 ForeColor = Color.FromArgb(232, 170, 60), Font = new Font("Segoe UI Semibold", 10.5F), Location = new Point(18, 8)
             });
-            tunnelPanel.Controls.Add(new Label {
-                Text = UiText.T(
-                    "Для игроков из России: если игра не подключается или вылетает при входе в бой или открытый мир, включите. Трафик игры пойдёт через наш туннель (Рига), остальной интернет, Discord и zapret не затрагиваются. Windows один раз спросит разрешение, дальше всё само.",
-                    "For players in Russia: turn it on if the game does not connect or drops when entering a battle or the open world. The game traffic goes through our tunnel (Riga); the rest of the internet, Discord and zapret are not touched. Windows asks for permission once, then it is automatic."),
+            Label tunnelText = new Label {
                 Location = new Point(18, 33), Size = new Size(700, 54), ForeColor = Color.FromArgb(205, 220, 232), Font = new Font("Segoe UI", 9F),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-            });
-            // 1.1.5 (SC-287, a player's request): tunnel settings in a small window: server (auto / Riga / fallback) and protocol
-            Button tunnelSettings = MakeButton(UiText.T("НАСТРОЙКИ ТУННЕЛЯ", "TUNNEL SETTINGS"), Color.FromArgb(32, 64, 87));
+            };
+            tunnelPanel.Controls.Add(tunnelText);
+            // 1.2: server and protocol are chosen in SC-Tunnel itself; an older service has no window of its own, so offer the update
+            Button tunnelSettings = MakeButton("", Color.FromArgb(32, 64, 87));
             tunnelSettings.Location = new Point(740, 42); tunnelSettings.Size = new Size(220, 26); tunnelSettings.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            tunnelSettings.Click += delegate { using (TunnelSettingsForm f = new TunnelSettingsForm()) f.ShowDialog(this); };
+            tunnelSettings.Click += delegate { if (GameTunnel.HasWindow()) GameTunnel.OpenWindow(); else GameTunnel.OpenPage(); };
             tunnelPanel.Controls.Add(tunnelSettings);
             Button tunnelButton = MakeButton(UiText.T("ВКЛЮЧИТЬ", "TURN ON"), Color.FromArgb(32, 64, 87));
             tunnelButton.Location = new Point(740, 8); tunnelButton.Size = new Size(220, 30); tunnelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             tunnelPanel.Controls.Add(tunnelButton);
             Label tunnelState = new Label { Location = new Point(740, 72), Size = new Size(240, 18), AutoEllipsis = true, Font = new Font("Segoe UI", 9F), Anchor = AnchorStyles.Top | AnchorStyles.Right };
             tunnelPanel.Controls.Add(tunnelState);
+            LinkLabel tunnelPage = new LinkLabel {
+                Text = UiText.T("Что это и как установить?", "What is this and how to install it?"), Font = new Font("Segoe UI", 9F),
+                Location = new Point(740, 44), Size = new Size(220, 20), TextAlign = ContentAlignment.MiddleCenter, Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                LinkColor = Color.FromArgb(70, 188, 235), ActiveLinkColor = Color.White, LinkBehavior = LinkBehavior.HoverUnderline
+            };
+            tunnelPage.LinkClicked += delegate { GameTunnel.OpenPage(); };
+            tunnelPanel.Controls.Add(tunnelPage);
             Action refreshTunnel = () => {
+                // SC-Tunnel has just been installed after the player pressed TURN ON here: finish turning it on
+                if (tunnelWaiting && GameTunnel.Installed()) { tunnelWaiting = false; tunnel.Checked = true; }
+                // removed outside the launcher (SC-Tunnel, Windows settings): the switch goes off with it
+                if (!tunnelBusy && tunnel.Checked && !GameTunnel.Installed()) { tunnelBusy = true; tunnel.Checked = false; tunnelBusy = false; }
                 bool on = tunnel.Checked;
                 // 1.1.3: switched off while a game still uses it: say so and stop it 15 s after the game is gone
                 bool leftover = !on && GameTunnel.IsUp();
@@ -321,8 +328,20 @@ namespace SCCommunitySetup
                     GameTunnel.StopService();
                     LauncherMode.WriteLauncherLog("Tunnel: switched off, stopped after the game");
                 }
-                tunnelButton.Text = on ? UiText.T("ВЫКЛЮЧИТЬ", "TURN OFF") : UiText.T("ВКЛЮЧИТЬ", "TURN ON");
-                tunnelState.Text = "\u25CF " + (on ? GameTunnel.Describe() : leftover ? UiText.T("выключится после игры", "stops after the game") : UiText.T("выключен", "off"));
+                bool have = GameTunnel.Installed();   // nothing to switch or set up without SC-Tunnel: only INSTALL
+                tunnelSettings.Visible = have;
+                tunnelSettings.Text = !have || GameTunnel.HasWindow() ? UiText.T("ОТКРЫТЬ SC-TUNNEL", "OPEN SC-TUNNEL") : UiText.T("ОБНОВИТЬ SC-TUNNEL", "UPDATE SC-TUNNEL");
+                tunnelPage.Visible = !have;
+                tunnelText.Text = !have
+                    ? UiText.T("Игра не подключается или вылетает при входе в бой или открытый мир? Возможно, мешает провайдер. Поможет SC-Tunnel, бесплатная отдельная программа: ставится один раз, дальше всё само. Если игра и так работает, она не нужна.",
+                               "The game does not connect or drops when entering a battle or the open world? Your provider may be in the way. SC-Tunnel, a free separate program, helps: install it once, then it is automatic. If the game works, you do not need it.")
+                    : on
+                    ? UiText.T("Включено: туннель сам запускается вместе с игрой и выключается после неё. Через него идёт только игра, остальной интернет, Discord и zapret не затрагиваются.",
+                               "On: the tunnel starts together with the game and stops after it. Only the game goes through it; the rest of the internet, Discord and zapret are not touched.")
+                    : UiText.T("Выключено: игра подключается напрямую. Если она не подключается или вылетает при входе в бой или открытый мир, включите.",
+                               "Off: the game connects directly. If it does not connect or drops when entering a battle or the open world, turn it on.");
+                tunnelButton.Text = !have ? UiText.T("УСТАНОВИТЬ", "INSTALL") : on ? UiText.T("ВЫКЛЮЧИТЬ", "TURN OFF") : UiText.T("ВКЛЮЧИТЬ", "TURN ON");
+                tunnelState.Text = "\u25CF " + (tunnelWaiting ? UiText.T("ждём установку SC-Tunnel", "waiting for SC-Tunnel") : on ? GameTunnel.Describe() : leftover ? UiText.T("выключится после игры", "stops after the game") : !have ? UiText.T("не установлен", "not installed") : UiText.T("выключен", "off"));
                 string st = leftover ? "stopping" : on && GameTunnel.Installed() ? GameTunnel.ReadState()[0] : "off";
                 tunnelState.ForeColor = st == "off" ? Color.FromArgb(150, 170, 190)
                                       : st == "error" ? Color.FromArgb(235, 95, 85)
@@ -562,7 +581,6 @@ namespace SCCommunitySetup
             play.Enabled = false;
             status.Text = UiText.T("Проверяем версию лаунчера…", "Checking launcher version…");
             LauncherRelease release = await Task.Run(() => {
-                if (GameTunnel.TestBuild) return null;   // RU test build: no self-update, isolated tests only
                 try { return LauncherSelfUpdate.FindNewer(); }
                 catch (Exception ex) { WriteLauncherCheckLog(ex); return null; }
             });
@@ -646,26 +664,26 @@ namespace SCCommunitySetup
             }
         }
 
-        // Installs the tunnel service (one UAC) and lets it download the component; returns whether the box stays ticked.
+        // Turns the tunnel on; without the installed service it opens the page of SC-Tunnel and waits for it. Returns whether it is on.
         private bool EnableTunnel()
         {
             if (!GameTunnel.Installed())
             {
                 if (MessageBox.Show(this, UiText.T(
-                        "Будет установлена служба «SC Game Tunnel» и скачан компонент туннеля (~30 МБ).\nWindows один раз спросит разрешение. Дальше туннель включается сам вместе с игрой и выключается после неё.\n\nПродолжить?",
-                        "The \"SC Game Tunnel\" service will be installed and the tunnel component (~30 MB) downloaded.\nWindows asks for permission once. After that the tunnel starts with the game and stops after it.\n\nContinue?"),
-                        "SC Launcher", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return false;
-                int code = GameTunnel.RunElevated(GameTunnel.InstallArg);
-                if (code != 0 || !GameTunnel.Installed())
-                {
-                    MessageBox.Show(this, code == -1 ? UiText.T("Без разрешения Windows туннель не установить.", "The tunnel cannot be installed without Windows permission.")
-                                                     : UiText.T("Не удалось установить службу туннеля (код " + code + ").", "Could not install the tunnel service (code " + code + ")."),
-                        "SC Launcher", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return false;
-                }
+                        "Обход блокировок теперь отдельная программа, SC-Tunnel. Сейчас откроется её страница.\n\n1. Скачайте архив и распакуйте его.\n2. Запустите SC-Tunnel.exe и нажмите «Установить».\n3. Вернитесь сюда: обход включится сам.",
+                        "The connection fix is now a separate program, SC-Tunnel. Its page opens now.\n\n1. Download the archive and unpack it.\n2. Start SC-Tunnel.exe and press Install.\n3. Come back here: the fix turns on by itself."),
+                        "SC Launcher", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) { tunnelWaiting = false; return false; }
+                tunnelWaiting = true;
+                GameTunnel.OpenPage();
+                return false;
             }
+            tunnelWaiting = false;
             LauncherSettings.Set(GameTunnel.SettingKey, "true");
-            GameTunnel.StartService("prepare");   // downloads the component now; the status line shows the progress
+            if (GameTunnel.ServiceOld() && MessageBox.Show(this, UiText.T(
+                    "Установлена старая версия обхода. Она работает, но новая надёжнее. Открыть страницу SC-Tunnel, чтобы обновить?",
+                    "An old version of the connection fix is installed. It works, but the new one is more reliable. Open the SC-Tunnel page to update?"),
+                    "SC Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) GameTunnel.OpenPage();
+            GameTunnel.StartService("prepare");   // the very first adapter creation is slow: do it now, not at PLAY
             return true;
         }
 
@@ -687,10 +705,6 @@ namespace SCCommunitySetup
                 GameTunnel.StopService();
                 LauncherMode.WriteLauncherLog("Tunnel: switched off, stopped");
             }
-            if (MessageBox.Show(this, UiText.T("Удалить службу туннеля с компьютера? (Windows спросит разрешение.) Если нет, туннель просто не будет включаться.",
-                                               "Remove the tunnel service from this computer? (Windows asks for permission.) If not, the tunnel simply stays off."),
-                    "SC Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                GameTunnel.RunElevated(GameTunnel.UninstallArg);
         }
 
         // Before PLAY: offer the tunnel when the server looks blocked; when it is on, wait until its component is ready.
@@ -726,15 +740,12 @@ namespace SCCommunitySetup
                 if (r == DialogResult.Cancel) { LauncherSettings.Set("TunnelNoSuggest", "true"); return true; }
                 if (r != DialogResult.Yes) return true;
                 tunnelBox.Checked = true;
+                if (tunnelWaiting)
+                {
+                    status.Text = UiText.T("Установите SC-Tunnel и нажмите «Играть» ещё раз.", "Install SC-Tunnel and press PLAY again.");
+                    return false;
+                }
                 if (!tunnelBox.Checked) return true;
-            }
-            if (GameTunnel.ServiceOutdated())
-            {
-                status.Text = UiText.T("Обновляем службу туннеля…", "Updating the tunnel service…");
-                MessageBox.Show(this, UiText.T("Лаунчер обновился, службу туннеля нужно обновить. Windows спросит разрешение.",
-                                               "The launcher was updated, the tunnel service needs an update. Windows asks for permission."),
-                                "SC Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                if (GameTunnel.RunElevated(GameTunnel.InstallArg) == 0) GameTunnel.StartService("prepare");
             }
             DateTime t0 = DateTime.UtcNow;
             while ((DateTime.UtcNow - t0).TotalMinutes < 10)
@@ -845,61 +856,6 @@ namespace SCCommunitySetup
             Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("SCAppIcon.ico");
             if (stream == null) return SystemIcons.Application;
             using (stream) using (Icon icon = new Icon(stream)) return (Icon)icon.Clone();
-        }
-    }
-
-    // 1.1.5: tunnel settings window (server and protocol); saved in launcher-config.ini, used at the next tunnel start
-    internal sealed class TunnelSettingsForm : Form
-    {
-        internal TunnelSettingsForm()
-        {
-            Text = UiText.T("Настройки туннеля", "Tunnel settings");
-            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(440, 330);
-            BackColor = Color.FromArgb(18, 40, 58); ForeColor = Color.FromArgb(205, 220, 232); Font = new Font("Segoe UI", 9.5F);
-            string srv = GameTunnel.Choice(GameTunnel.ServerKey, GameTunnel.ServerChoices), pro = GameTunnel.Choice(GameTunnel.ProtoKey, GameTunnel.ProtoChoices);
-            // two groups of radio buttons, each in its own panel so they switch independently
-            Func<string, int, Label> head = (t, top) => new Label { Text = t, AutoSize = true, Location = new Point(16, top), ForeColor = Color.FromArgb(232, 170, 60), Font = new Font("Segoe UI Semibold", 10F) };
-            Func<string, bool, int, RadioButton> opt = (t, on, top) => new RadioButton { Text = t, Checked = on, AutoSize = true, Location = new Point(26, top) };
-            Controls.Add(head(UiText.T("Сервер туннеля", "Tunnel server"), 14));
-            RadioButton sAuto = opt(UiText.T("Автоматически (первый доступный)", "Automatic (first one that answers)"), srv == "auto", 0);
-            RadioButton sRiga = opt(UiText.T("Рига", "Riga"), srv == "riga", 26);
-            RadioButton sFall = opt(UiText.T("Запасной сервер", "Fallback server"), srv == "contabo", 52);
-            Panel p1 = new Panel { Location = new Point(0, 40), Size = new Size(440, 80) };
-            p1.Controls.AddRange(new Control[] { sAuto, sRiga, sFall });
-            Controls.Add(p1);
-            Controls.Add(head(UiText.T("Протокол", "Protocol"), 130));
-            RadioButton pAuto = opt(UiText.T("Hysteria2 (рекомендуется)", "Hysteria2 (recommended)"), pro == "auto", 0);
-            RadioButton pVless = opt(UiText.T("Только VLESS", "VLESS only"), pro == "vless", 26);
-            Panel p2 = new Panel { Location = new Point(0, 156), Size = new Size(440, 54) };
-            p2.Controls.AddRange(new Control[] { pAuto, pVless });
-            RadioButton pBbr = null, pSys = null, pSplit = null; int extra = 0;
-#if LAUNCHER_TEST
-            // SC-287 tests: Hysteria2 with BBR instead of the fixed 20 Mbit/s, and with the "system" network stack of the adapter
-            pBbr = opt("TEST: Hysteria2 + BBR", pro == "hy2bbr", 52);
-            pSys = opt("TEST: Hysteria2 + stack system", pro == "hy2sys", 78);
-            pSplit = opt("TEST: TCP via VLESS + UDP via Hysteria2", pro == "hy2split", 104);
-            p2.Controls.AddRange(new Control[] { pBbr, pSys, pSplit });
-            extra = 78; p2.Height = 132; ClientSize = new Size(ClientSize.Width, ClientSize.Height + 78);
-            foreach (Control c in Controls) if (c.Top >= 210 && c != p2) c.Top += 78;
-#endif
-            Controls.Add(p2);
-            Controls.Add(new Label {
-                Text = UiText.T("Если Hysteria2 недоступна, туннель сам перейдёт на VLESS. Если игра вылетает или лагает, попробуйте другой сервер или «Только VLESS». Применяется со следующего запуска игры.",
-                                "If Hysteria2 is not available, the tunnel switches to VLESS by itself. If the game drops or lags, try another server or \"VLESS only\". Applies from the next game start."),
-                Location = new Point(16, 218 + extra), Size = new Size(410, 52), ForeColor = Color.FromArgb(150, 170, 190), Font = new Font("Segoe UI", 8.5F)
-            });
-            Button ok = new Button { Text = UiText.T("Сохранить", "Save"), Location = new Point(220, 290 + extra), Size = new Size(100, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(32, 64, 87) };
-            Button cancel = new Button { Text = UiText.T("Отмена", "Cancel"), Location = new Point(326, 290 + extra), Size = new Size(100, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(32, 64, 87), DialogResult = DialogResult.Cancel };
-            ok.Click += delegate {
-                LauncherSettings.Set(GameTunnel.ServerKey, sRiga.Checked ? "riga" : sFall.Checked ? "contabo" : "auto");
-                LauncherSettings.Set(GameTunnel.ProtoKey, pVless.Checked ? "vless" : pBbr != null && pBbr.Checked ? "hy2bbr" : pSys != null && pSys.Checked ? "hy2sys" : pSplit != null && pSplit.Checked ? "hy2split" : "auto");
-                LauncherMode.WriteLauncherLog("Tunnel: settings " + String.Join(", ", GameTunnel.ChoiceArgs()));
-                // not in a game: restart the tunnel now so the next PLAY uses the new choice at once
-                if (!GameTunnel.GameRunning() && GameTunnel.ServiceRunning()) GameTunnel.StopService();
-                DialogResult = DialogResult.OK; Close();
-            };
-            Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
         }
     }
 
@@ -2446,54 +2402,47 @@ namespace SCCommunitySetup
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
         }
     }
-    // ===== Game tunnel for players whose ISP breaks the connection to the server (branch launcher-ru-relay) =====
-    // Design (owner 2026-12-02): built into the launcher, variant B = a Windows service installed once with UAC.
-    // The service ("SCGameTunnel", LocalSystem) lives in C:\ProgramData\SC-Tunnel (admin/SYSTEM write only). It downloads
-    // the signed server list tunnel.txt and the tunnel component (sing-box + libcronet.dll, SHA-256 from the signed list)
-    // itself, picks a reachable server, starts a TUN adapter and routes ONLY the two game server addresses through it
-    // (no auto_route, no DNS changes). The tunnel server's whitelist passes only the game ports. The launcher only
-    // installs/uninstalls the service (one UAC), starts it before the game and stops it after; the service also stops
-    // itself 3 minutes after the game is gone.
+    // ===== Game tunnel for players whose ISP breaks the connection to the server: the launcher's side =====
+    // The tunnel itself (service "SCGameTunnel", sing-box) is the separate program SC-Tunnel since 1.2. Interface between the
+    // two: the service may be started / stopped by users; start arguments "prepare", "server=", "proto="; its state is in
+    // C:\ProgramData\SC-Tunnel\state.txt (state, detail, UTC time, version). Services installed by launchers 1.1.x speak the same.
     internal static class GameTunnel
     {
-        internal const bool TestBuild = false;
         internal const string SettingKey = "RuTunnel";
-        internal const string DiagKey = "RuTunnelDiag";
         internal const string ServiceName = "SCGameTunnel";
-        internal const string ServiceArg = "--tunnel-service";
-        internal const string InstallArg = "--tunnel-install";
-        internal const string UninstallArg = "--tunnel-uninstall";
-        internal const string AdapterName = "sc-game-tunnel";
         internal static readonly string[] GameHosts = { "57.131.200.242", "146.59.99.98" };
+
+        // 1.2: the tunnel is a program of its own (SC-Tunnel, launcher/tunnel). The launcher downloads and installs nothing of it:
+        // it opens the program's page and starts / stops the installed service. The page for Russian players is on the mirror
+        // inside Russia, the main site (Cloudflare) is often blocked for them.
+        internal static string PageUrl
+        {
 #if LAUNCHER_TEST
-        // SC-287: tester builds read their own signed list (tunnel-test.txt, with the HY2 line) so released launchers stay on VLESS
-        internal const string ListName = "tunnel-test.txt";
+            get { return UiText.IsEnglish ? "http://127.0.0.1:8790/tunnel/" : "http://127.0.0.1:8790/ru/tunnel/"; }   // the local site copy
 #else
-        internal const string ListName = "tunnel.txt";
+            get { return UiText.IsEnglish ? "https://star-conflict-eu-server.mak17.workers.dev/tunnel/" : "https://star-conflict.my1.ru/ru/tunnel/"; }
 #endif
-        internal static readonly string[] ListSources = {
-            "https://sc.profit-cat.com/tunnel/" + ListName,
-            "https://star-conflict.my1.ru/tunnel/" + ListName
-        };
+        }
+        internal static void OpenPage()
+        {
+            try { Process.Start(new ProcessStartInfo(PageUrl) { UseShellExecute = true }); }
+            catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: page: " + ex.Message); }
+        }
+
+        // The installed service writes its version as the 4th field of state.txt (services of launchers 1.1.x: the launcher's
+        // version). 1.1.5 is the first one with Hysteria2; an older one still works, but should be replaced by SC-Tunnel.
+        private static readonly Version FirstGoodService = new Version(1, 1, 5);
+        internal static bool ServiceOld()
+        {
+            string[] s = ReadState();
+            Version v;
+            return Installed() && s.Length > 3 && Version.TryParse(s[3], out v) && v < FirstGoodService;
+        }
 
         internal static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SC-Tunnel"); } }
         internal static string StateFile { get { return Path.Combine(Dir, "state.txt"); } }
         internal static string ServiceLog { get { return Path.Combine(Dir, "service.log"); } }
         internal static string TunnelLog { get { return Path.Combine(Dir, "tunnel.log"); } }
-
-        // ---------- shared helpers ----------
-        internal static void WriteState(string state, string detail)
-        {
-            try
-            {
-                string tmp = StateFile + ".tmp";
-                File.WriteAllText(tmp, state + "\t" + (detail ?? "") + "\t" + DateTime.UtcNow.ToString("s") + "\t" + LauncherSelfUpdate.Current.ToString(3), new UTF8Encoding(false));
-                if (File.Exists(StateFile)) File.Delete(StateFile);
-                File.Move(tmp, StateFile);
-            }
-            catch { }
-            Log("state " + state + " " + detail);
-        }
 
         internal static string[] ReadState()
         {
@@ -2509,229 +2458,54 @@ namespace SCCommunitySetup
             catch { return new[] { "none", "" }; }
         }
 
-        internal static void Log(string message)
-        {
-            try
-            {
-                FileInfo fi = new FileInfo(ServiceLog);
-                if (fi.Exists && fi.Length > 1024 * 1024) fi.Delete();
-                File.AppendAllText(ServiceLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + Environment.NewLine, new UTF8Encoding(false));
-            }
-            catch { }
-        }
-
-        internal static int RunTool(string exe, string args)
-        {
-            try
-            {
-                ProcessStartInfo p = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                using (Process proc = Process.Start(p))
-                {
-                    string o = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
-                    proc.WaitForExit(30000);
-                    Log(exe + " " + args + " -> " + proc.ExitCode + " " + o.Trim().Replace("\r", " ").Replace("\n", " "));
-                    return proc.ExitCode;
-                }
-            }
-            catch (Exception ex) { Log(exe + " failed: " + ex.Message); return -1; }
-        }
-
-        internal static bool AdapterUp()
-        {
-            try
-            {
-                return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n =>
-                    n.Name == AdapterName && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
-            }
-            catch { return false; }
-        }
-
-        // ---------- install / uninstall (run elevated) ----------
+        // the service exists (installed by SC-Tunnel or by a launcher 1.1.x)
         internal static bool Installed()
         {
             try { return System.ServiceProcess.ServiceController.GetServices().Any(s => s.ServiceName == ServiceName); }
             catch { return false; }
         }
 
-        internal static int Install()
-        {
-            try
-            {
-                Directory.CreateDirectory(Dir);
-                // only SYSTEM and Administrators may write: a SYSTEM service must never run files a normal user can replace
-                RunTool("icacls.exe", "\"" + Dir + "\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX");
-                string exe = Path.Combine(Dir, "SC-Tunnel-Service.exe");
-                if (Installed()) { RunTool("sc.exe", "stop " + ServiceName); System.Threading.Thread.Sleep(2000); }
-                File.Copy(LauncherSelfUpdate.ExePath, exe, true);
-                string bin = "\"\\\"" + exe + "\\\" " + ServiceArg + "\"";
-                if (Installed()) RunTool("sc.exe", "config " + ServiceName + " binPath= " + bin + " start= demand");
-                else RunTool("sc.exe", "create " + ServiceName + " binPath= " + bin + " start= demand DisplayName= \"SC Game Tunnel\"");
-                RunTool("sc.exe", "description " + ServiceName + " \"Star Conflict EU: game-only tunnel (only the game server's traffic). Installed by SC Launcher.\"");
-                // users may start/stop/query it, only admins may change it
-                RunTool("sc.exe", "sdset " + ServiceName + " D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRCRPWP;;;AU)");
-                WriteState("installed", "");
-                return Installed() ? 0 : 2;
-            }
-            catch (Exception ex) { Log("install failed: " + ex); return 1; }
-        }
-
-        // The service runs its own copy of the launcher exe: after a launcher update it must be refreshed (one UAC).
-        internal static bool ServiceOutdated()
-        {
-            try
-            {
-                string svc = Path.Combine(Dir, "SC-Tunnel-Service.exe");
-                if (!File.Exists(svc)) return true;
-                using (SHA256 sha = SHA256.Create())
-                {
-                    byte[] a, b;
-                    using (FileStream f = new FileStream(svc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) a = sha.ComputeHash(f);
-                    using (FileStream f = new FileStream(LauncherSelfUpdate.ExePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) b = sha.ComputeHash(f);
-                    return !a.SequenceEqual(b);
-                }
-            }
-            catch { return false; }
-        }
-
-        internal static int Uninstall()
-        {
-            try
-            {
-                if (Installed()) { RunTool("sc.exe", "stop " + ServiceName); System.Threading.Thread.Sleep(3000); }
-                KillSingBox();
-                if (Installed()) RunTool("sc.exe", "delete " + ServiceName);
-                System.Threading.Thread.Sleep(1000);
-                try { Directory.Delete(Dir, true); } catch { }
-                return 0;
-            }
-            catch (Exception ex) { Log("uninstall failed: " + ex); return 1; }
-        }
-
-        // Diagnostics for the support report: sing-box's local Clash API (127.0.0.1 only, secret in client.json, readable by local users).
-        internal const int DiagPort = 47802;
-        internal static string NewSecret()
-        {
-            byte[] r = new byte[16];
-            using (RandomNumberGenerator g = RandomNumberGenerator.Create()) g.GetBytes(r);
-            return BitConverter.ToString(r).Replace("-", "").ToLowerInvariant();
-        }
-
-        private static string DiagSecret()
-        {
-            Match m = Regex.Match(File.ReadAllText(Path.Combine(Dir, "client.json")), "\"secret\": \"([0-9a-f]+)\"");
-            return m.Success ? m.Groups[1].Value : "";
-        }
-
-        private static HttpWebRequest DiagRequest(string path, string secret, int timeout)
-        {
-            HttpWebRequest q = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + DiagPort + path);
-            q.Proxy = null; q.Timeout = timeout; q.ReadWriteTimeout = timeout;
-            q.Headers["Authorization"] = "Bearer " + secret;
-            return q;
-        }
-
-        // About 25 s: process counters, connections, routes and 20 s of debug log from the running tunnel. No restart, the game keeps playing.
-        private static void AppendDiagnostics(StringBuilder b)
-        {
-            b.AppendLine("==== diagnostics");
-            try
-            {
-                using (PerformanceCounter cpu = new PerformanceCounter("Process", "% Processor Time", "sing-box", true))
-                {
-                    cpu.NextValue(); System.Threading.Thread.Sleep(3000);
-                    float v = cpu.NextValue();
-                    Func<string, float> c = name => { using (PerformanceCounter pc = new PerformanceCounter("Process", name, "sing-box", true)) return pc.NextValue(); };
-                    b.AppendLine(String.Format("sing-box: cpu {0:0.0}% of one core ({1:0.0}% of all {2}), private MB {3:0}, working set MB {4:0}, threads {5}, handles {6}",
-                        v, v / Environment.ProcessorCount, Environment.ProcessorCount, c("Private Bytes") / 1048576, c("Working Set") / 1048576, c("Thread Count"), c("Handle Count")));
-                }
-            }
-            catch (Exception ex) { b.AppendLine("sing-box counters: " + ex.Message); }
-            string secret = "";
-            try { secret = DiagSecret(); } catch (Exception ex) { b.AppendLine("secret: " + ex.Message); }
-            try
-            {
-                using (WebResponse r = DiagRequest("/connections", secret, 5000).GetResponse())
-                using (StreamReader rd = new StreamReader(r.GetResponseStream()))
-                {
-                    string j = rd.ReadToEnd();
-                    b.AppendLine("connections json (" + j.Length + " chars): " + (j.Length > 12000 ? j.Substring(0, 12000) + " …" : j));
-                }
-            }
-            catch (Exception ex) { b.AppendLine("connections: " + ex.Message); }
-            try
-            {
-                string routes = RunCapture("route.exe", "print -4");
-                foreach (string l in routes.Split('\n'))
-                    if (Regex.IsMatch(l, "^\\s+(0\\.0\\.0\\.0|57\\.131\\.|146\\.59\\.|194\\.195\\.|155\\.133\\.|128\\.0\\.0\\.0)")) b.AppendLine("route: " + l.Trim());
-            }
-            catch (Exception ex) { b.AppendLine("routes: " + ex.Message); }
-            b.AppendLine("==== tunnel debug log, 20 s");
-            int lines = 0;
-            try
-            {   // raw socket: sing-box sends the response headers only with the first log line, a quiet tunnel must not look like an error
-                using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
-                {
-                    if (!c.ConnectAsync("127.0.0.1", DiagPort).Wait(3000)) throw new IOException("no answer on 127.0.0.1:" + DiagPort);
-                    System.Net.Sockets.NetworkStream st = c.GetStream();
-                    byte[] req = Encoding.ASCII.GetBytes("GET /logs?level=debug HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + secret + "\r\n\r\n");
-                    st.Write(req, 0, req.Length);
-                    StringBuilder acc = new StringBuilder();
-                    byte[] buf = new byte[8192];
-                    DateTime end = DateTime.UtcNow.AddSeconds(20);
-                    while (DateTime.UtcNow < end)
-                    {
-                        if (!st.DataAvailable) { System.Threading.Thread.Sleep(100); continue; }
-                        int n = st.Read(buf, 0, buf.Length);
-                        if (n <= 0) break;
-                        acc.Append(Encoding.UTF8.GetString(buf, 0, n));
-                    }
-                    foreach (string l in acc.ToString().Split('\n'))
-                        if (l.StartsWith("{") || l.StartsWith("HTTP/")) { if (lines++ < 600) b.AppendLine(l.TrimEnd('\r')); }
-                }
-            }
-            catch (Exception ex) { b.AppendLine("debug log: " + ex.Message); }
-            b.AppendLine("(" + lines + " log lines in 20 s)");
-        }
-
-        private static string RunCapture(string exe, string args)
-        {
-            ProcessStartInfo p = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            using (Process x = Process.Start(p)) { string o = x.StandardOutput.ReadToEnd(); x.WaitForExit(10000); return o; }
-        }
-
-        internal static void KillSingBox()
-        {
-            foreach (Process p in Process.GetProcessesByName("sing-box"))
-            {
-                try { if (p.MainModule.FileName.StartsWith(Dir, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(5000); } }
-                catch { }
-            }
-        }
-
-        // ---------- launcher side ----------
-        // Runs this exe elevated with one argument; returns its exit code, -1 when the UAC prompt was declined.
-        internal static int RunElevated(string arg)
-        {
-            try
-            {
-                ProcessStartInfo p = new ProcessStartInfo(LauncherSelfUpdate.ExePath, arg) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-                using (Process proc = Process.Start(p)) { proc.WaitForExit(); return proc.ExitCode; }
-            }
-            catch (System.ComponentModel.Win32Exception) { return -1; }
-        }
-
         // 1.1.5: the player's choice in "Settings" (launcher-config.ini), handed to the service as start arguments
-        internal const string ServerKey = "TunnelServer", ProtoKey = "TunnelProtocol";
-        internal static readonly string[] ServerChoices = { "auto", "riga", "contabo" };
-        internal static readonly string[] ProtoChoices = { "auto", "vless", "hy2bbr", "hy2sys", "hy2split" };   // the last three: SC-287 tests (tester builds only)
-        internal static string Choice(string key, string[] allowed)
+        // The choice is made in the SC-Tunnel window and kept per Windows user; whoever starts the service passes it on.
+        private const string ChoiceRegKey = @"Software\SC-Tunnel";
+        private static string Choice(string name, string[] allowed)
         {
-            string v = (LauncherSettings.Get(key) ?? "").Trim().ToLowerInvariant();
+            string v = null;
+            try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ChoiceRegKey)) if (k != null) v = k.GetValue(name) as string; } catch { }
             return allowed.Contains(v) ? v : "auto";
         }
         internal static string[] ChoiceArgs()
         {
-            return new[] { "server=" + Choice(ServerKey, ServerChoices), "proto=" + Choice(ProtoKey, ProtoChoices) };
+            return new[] { "server=" + Choice("Server", new[] { "auto", "riga", "contabo" }), "proto=" + Choice("Protocol", new[] { "auto", "vless" }) };
+        }
+
+        // Launcher 1.1.5 kept the choice in launcher-config.ini: hand it over once.
+        internal static void MoveOldChoice()
+        {
+            try
+            {
+                string server = LauncherSettings.Get("TunnelServer"), proto = LauncherSettings.Get("TunnelProtocol");
+                if (String.IsNullOrWhiteSpace(server) && String.IsNullOrWhiteSpace(proto)) return;
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(ChoiceRegKey))
+                {
+                    if (!String.IsNullOrWhiteSpace(server) && k.GetValue("Server") == null) k.SetValue("Server", server.Trim().ToLowerInvariant());
+                    if (!String.IsNullOrWhiteSpace(proto) && k.GetValue("Protocol") == null) k.SetValue("Protocol", proto.Trim().ToLowerInvariant());
+                }
+            }
+            catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: old settings: " + ex.Message); }
+        }
+
+        // services of launchers 1.1.x are a copy of the launcher, they have no tunnel window
+        internal static bool HasWindow()
+        {
+            string[] s = ReadState();
+            Version v;
+            return s.Length > 3 && Version.TryParse(s[3], out v) && v >= new Version(1, 2, 0);
+        }
+        internal static void OpenWindow()
+        {
+            try { Process.Start(new ProcessStartInfo(Path.Combine(Dir, "SC-Tunnel-Service.exe")) { UseShellExecute = false }); }
+            catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: window: " + ex.Message); OpenPage(); }
         }
 
         internal static bool StartService(string arg)
@@ -2793,6 +2567,7 @@ namespace SCCommunitySetup
         {
             if (!Installed()) return UiText.T("выключен", "off");
             string[] s = ReadState();
+            if (ServiceOld() && !ServiceRunning()) return UiText.T("старая версия, обновите", "old version, please update");
             switch (s[0])
             {
                 case "installed": case "stopped": case "ready": return UiText.T("готов", "ready");
@@ -2807,20 +2582,6 @@ namespace SCCommunitySetup
 
         // Called by the wrapper before the game: starts the service and waits for the tunnel (up to 90 s). Never throws.
         internal static bool startedForGame;
-        // RU test build: reports at 3 and 10 minutes of the game, if the box is ticked and the tunnel is on
-        internal static void StartAutoReports()
-        {
-            if (!TestBuild || !LauncherSettings.GetBoolean(DiagKey, false) || !LauncherSettings.GetBoolean(SettingKey, false)) return;
-            new System.Threading.Thread(() => {
-                foreach (int minute in new[] { 3, 10 })
-                {
-                    System.Threading.Thread.Sleep((minute == 3 ? 3 : 7) * 60000);
-                    if (Process.GetProcessesByName("game").Length == 0) return;
-                    try { LauncherMode.WriteLauncherLog("Tunnel: auto report " + WriteReport()); }
-                    catch (Exception ex) { LauncherMode.WriteLauncherLog("Tunnel: auto report failed: " + ex.Message); }
-                }
-            }) { IsBackground = true }.Start();
-        }
 
         internal static void StartForGame()
         {
@@ -2847,6 +2608,7 @@ namespace SCCommunitySetup
                     }
                 }
                 DateTime t0 = DateTime.UtcNow;
+                MoveOldChoice();
                 if (!StartService(null)) { Warn(UiText.T("Не удалось запустить туннель. Игра стартует без него.", "Could not start the tunnel. The game starts without it.")); return; }
                 startedForGame = true;
                 DateTime lastStart = DateTime.UtcNow;
@@ -2981,7 +2743,7 @@ namespace SCCommunitySetup
             b.AppendLine("==== round trips, 8 tries each (ms: min / avg / max, failed)");
             try
             {
-                foreach (string[] s in TunnelList.Load().Servers)
+                foreach (string[] s in File.ReadAllLines(Path.Combine(Dir, "tunnel.txt")).Select(l => l.Split('\t')).Where(f => f.Length == 8 && f[0] == "SERVER"))
                     b.AppendLine("tunnel server " + s[1] + " (TCP connect): " + Times(() => {
                         using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
                         {
@@ -3014,308 +2776,4 @@ namespace SCCommunitySetup
         }
     }
 
-    // Signed list of tunnel servers and the component (tunnel.txt + tunnel.txt.sig, same RSA key as the mod manifest):
-    //   SCTUN1
-    //   COMPONENT<TAB>version<TAB>sha256<TAB>url<TAB>url...
-    //   SERVER<TAB>name<TAB>host<TAB>port<TAB>uuid<TAB>publicKey<TAB>shortId<TAB>sni
-    internal sealed class TunnelList
-    {
-        internal string Version, Sha256;
-        internal List<string> Urls = new List<string>();
-        internal List<string[]> Servers = new List<string[]>();
-        internal Dictionary<string, string[]> Hy2 = new Dictionary<string, string[]>();   // server name -> HY2 line
-        private static readonly Regex Safe = new Regex("^[A-Za-z0-9_.:\\-]+$");
-
-        internal static TunnelList Load()
-        {
-            string cache = Path.Combine(GameTunnel.Dir, GameTunnel.ListName);
-            foreach (string src in GameTunnel.ListSources)
-            {
-                try
-                {
-                    byte[] body, sig;
-                    using (WebClient c = ModUpdater.NewClient())
-                    {
-                        body = c.DownloadData(src);
-                        sig = Convert.FromBase64String(new UTF8Encoding(false).GetString(c.DownloadData(src + ".sig")).Trim());
-                    }
-                    if (!ModUpdater.SignatureOk(body, sig)) { GameTunnel.Log("tunnel list signature failed: " + src); continue; }
-                    TunnelList list = Parse(new UTF8Encoding(false).GetString(body));
-                    File.WriteAllBytes(cache, body);
-                    File.WriteAllBytes(cache + ".sig", sig);
-                    GameTunnel.Log("tunnel list from " + src);
-                    return list;
-                }
-                catch (Exception ex) { GameTunnel.Log("tunnel list " + src + ": " + ex.Message); }
-            }
-            try
-            {   // offline: the last verified copy (re-verified, the folder is admin-only anyway)
-                byte[] body = File.ReadAllBytes(cache);
-                byte[] sig = Convert.FromBase64String(File.ReadAllText(cache + ".sig").Trim());
-                if (ModUpdater.SignatureOk(body, sig)) { GameTunnel.Log("tunnel list from cache"); return Parse(new UTF8Encoding(false).GetString(body)); }
-            }
-            catch { }
-            throw new InvalidDataException(UiText.T("нет связи с сайтами туннеля", "cannot reach the tunnel sites"));
-        }
-
-        private static TunnelList Parse(string text)
-        {
-            string[] lines = text.Replace("\r\n", "\n").Split('\n');
-            if (lines.Length == 0 || lines[0].Trim() != "SCTUN1") throw new InvalidDataException("bad tunnel list");
-            TunnelList t = new TunnelList();
-            foreach (string raw in lines.Skip(1))
-            {
-                string[] f = raw.Trim().Split('\t');
-                if (f[0] == "COMPONENT" && f.Length >= 4)
-                {
-                    t.Version = f[1]; t.Sha256 = f[2].ToUpperInvariant();
-                    for (int i = 3; i < f.Length; i++) if (f[i].StartsWith("https://")) t.Urls.Add(f[i]);
-                }
-                else if (f[0] == "SERVER" && f.Length == 8 && f.Skip(1).All(x => Safe.IsMatch(x))) t.Servers.Add(f);
-                // HY2<TAB>server name<TAB>udp port<TAB>password<TAB>obfs password<TAB>certificate public key SHA-256 (base64)
-                else if (f[0] == "HY2" && f.Length == 6 && f.Skip(1).Take(4).All(x => Safe.IsMatch(x)) && Regex.IsMatch(f[5], "^[A-Za-z0-9+/=]+$")) t.Hy2[f[1]] = f;
-            }
-            if (t.Sha256 == null || !Regex.IsMatch(t.Sha256, "^[0-9A-F]{64}$") || t.Urls.Count == 0 || t.Servers.Count == 0) throw new InvalidDataException("incomplete tunnel list");
-            return t;
-        }
-    }
-
-    internal sealed class TunnelService : System.ServiceProcess.ServiceBase
-    {
-        private volatile bool stopping;
-        private Process box;
-        private string[] server;
-
-        internal TunnelService() { ServiceName = GameTunnel.ServiceName; CanStop = true; AutoLog = false; }
-
-        private string wantServer = "auto", wantProto = "auto";
-
-        protected override void OnStart(string[] args)
-        {
-            bool prepareOnly = args != null && args.Length > 0 && args[0] == "prepare";
-            foreach (string a in args ?? new string[0])
-            {   // only known values; anything else stays "auto"
-                if (a.StartsWith("server=") && GameTunnel.ServerChoices.Contains(a.Substring(7))) wantServer = a.Substring(7);
-                if (a.StartsWith("proto=") && GameTunnel.ProtoChoices.Contains(a.Substring(6))) wantProto = a.Substring(6);
-            }
-            new System.Threading.Thread(() => Run(prepareOnly)) { IsBackground = true }.Start();
-        }
-
-        protected override void OnStop()
-        {
-            stopping = true;
-            Cleanup();
-            GameTunnel.WriteState("stopped", "");
-        }
-
-        private void Run(bool prepareOnly)
-        {
-            try
-            {
-                GameTunnel.WriteState("checking", "");
-                TunnelList list = TunnelList.Load();
-                EnsureComponent(list);
-                GameTunnel.WriteState("starting", "");
-                GameTunnel.Log("choice: server " + wantServer + ", protocol " + wantProto);
-                server = PickServer(list, wantServer);
-                if (server == null) throw new InvalidOperationException(UiText.T("серверы туннеля недоступны", "tunnel servers unreachable"));
-                string[] hy2 = null;
-                if (wantProto != "vless") list.Hy2.TryGetValue(server[1], out hy2);
-                WriteConfig(server, hy2, wantProto);
-                FileInfo tl = new FileInfo(GameTunnel.TunnelLog);
-                if (tl.Exists && tl.Length > 5 * 1024 * 1024) tl.Delete();
-                StartBox();
-                string via = "vless";
-                if (hy2 != null)
-                {   // SC-287: all game traffic (TCP to the login server / Shard / chat and the battle UDP) goes through Hysteria2
-                    // (UDP/QUIC: a lost packet does not stall the rest, a short cut on the route does not drop the connection) if it passes here
-                    if (ProbeHy2()) via = "hy2";
-                    else
-                    {
-                        GameTunnel.Log("hysteria2 probe failed, the game falls back to vless");
-                        try { box.Kill(); box.WaitForExit(5000); } catch { }
-                        WriteConfig(server, null, wantProto);
-                        StartBox();
-                    }
-                }
-                GameTunnel.Log("game via " + via);
-                if (prepareOnly)
-                {   // warm-up: the very first adapter creation installs the wintun driver and is slow; do it now, not at PLAY
-                    Cleanup();
-                    GameTunnel.WriteState("ready", "");
-                    SelfStop();
-                    return;
-                }
-                foreach (string h in GameTunnel.GameHosts)
-                    GameTunnel.RunTool("netsh.exe", "interface ipv4 add route prefix=" + h + "/32 interface=\"" + GameTunnel.AdapterName + "\" nexthop=0.0.0.0 metric=1 store=active");
-                GameTunnel.WriteState("up", server[1] + (via == "hy2" ? " (HY2)" : ""));
-                DateTime lastGame = DateTime.UtcNow;
-                while (!stopping)
-                {
-                    System.Threading.Thread.Sleep(3000);
-                    if (box.HasExited) { GameTunnel.WriteState("error", "sing-box exited " + box.ExitCode); break; }
-                    if (GameTunnel.GameRunning()) lastGame = DateTime.UtcNow;
-                    else if ((DateTime.UtcNow - lastGame).TotalSeconds > 180) { GameTunnel.Log("no game for 3 min, stopping"); break; }
-                }
-            }
-            catch (Exception ex) { GameTunnel.WriteState("error", ex.Message); }
-            if (!stopping) { Cleanup(); SelfStop(); }
-        }
-
-        // sing-box with up to 3 attempts: the first adapter creation on a PC can take longer than sing-box waits
-        private void StartBox()
-        {
-            for (int attempt = 1; attempt <= 3 && !stopping; attempt++)
-            {
-                GameTunnel.KillSingBox();
-                ProcessStartInfo p = new ProcessStartInfo(Path.Combine(GameTunnel.Dir, "sing-box.exe"), "run -c client.json") { WorkingDirectory = GameTunnel.Dir, UseShellExecute = false, CreateNoWindow = true };
-                box = Process.Start(p);
-                for (int i = 0; i < 150 && !GameTunnel.AdapterUp() && !box.HasExited; i++) System.Threading.Thread.Sleep(400);
-                if (GameTunnel.AdapterUp() && !box.HasExited) { GameTunnel.Log("adapter up, attempt " + attempt); return; }
-                GameTunnel.Log("adapter not up, attempt " + attempt + (box.HasExited ? ", sing-box exited " + box.ExitCode : ""));
-                try { if (!box.HasExited) { box.Kill(); box.WaitForExit(5000); } } catch { }
-                System.Threading.Thread.Sleep(2000);
-            }
-            throw new InvalidOperationException(UiText.T("не создался адаптер туннеля", "the tunnel adapter was not created"));
-        }
-
-        private void SelfStop() { new System.Threading.Thread(() => { try { Stop(); } catch { } }) { IsBackground = true }.Start(); }
-
-        private void Cleanup()
-        {
-            foreach (string h in GameTunnel.GameHosts)
-                GameTunnel.RunTool("netsh.exe", "interface ipv4 delete route prefix=" + h + "/32 interface=\"" + GameTunnel.AdapterName + "\" store=active");
-            try { if (box != null && !box.HasExited) { box.Kill(); box.WaitForExit(5000); } } catch { }
-            GameTunnel.KillSingBox();
-        }
-
-        private static void EnsureComponent(TunnelList list)
-        {
-            string marker = Path.Combine(GameTunnel.Dir, "component.txt");
-            string exe = Path.Combine(GameTunnel.Dir, "sing-box.exe");
-            if (File.Exists(exe) && File.Exists(marker) && File.ReadAllText(marker).Trim() == list.Sha256) return;
-            string zip = Path.Combine(GameTunnel.Dir, "component.zip");
-            Exception last = null;
-            foreach (string url in list.Urls)
-            {
-                try
-                {
-                    Download(url, zip);
-                    string actual;
-                    using (SHA256 sha = SHA256.Create()) using (FileStream fs = File.OpenRead(zip)) actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "");
-                    if (actual != list.Sha256) throw new InvalidDataException("component hash mismatch from " + url);
-                    GameTunnel.KillSingBox();
-                    using (System.IO.Compression.ZipArchive a = System.IO.Compression.ZipFile.OpenRead(zip))
-                        foreach (System.IO.Compression.ZipArchiveEntry e in a.Entries)
-                        {
-                            string name = Path.GetFileName(e.FullName);
-                            if (name != "sing-box.exe" && name != "libcronet.dll") continue;
-                            System.IO.Compression.ZipFileExtensions.ExtractToFile(e, Path.Combine(GameTunnel.Dir, name), true);
-                        }
-                    File.Delete(zip);
-                    File.WriteAllText(marker, list.Sha256);
-                    GameTunnel.Log("component " + list.Version + " installed from " + url);
-                    return;
-                }
-                catch (Exception ex) { last = ex; GameTunnel.Log("component " + url + ": " + ex.Message); }
-            }
-            throw new InvalidDataException(UiText.T("не удалось скачать компонент туннеля", "could not download the tunnel component") + (last != null ? " (" + last.Message + ")" : ""));
-        }
-
-        private static void Download(string url, string path)
-        {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "SC-Launcher/" + LauncherSelfUpdate.Current.ToString(3);
-            req.Timeout = 20000; req.ReadWriteTimeout = 60000;
-            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-            using (Stream s = resp.GetResponseStream())
-            using (FileStream fs = File.Create(path))
-            {
-                long total = resp.ContentLength, done = 0; byte[] buf = new byte[65536]; int n, lastPct = -1;
-                while ((n = s.Read(buf, 0, buf.Length)) > 0)
-                {
-                    fs.Write(buf, 0, n); done += n;
-                    int pct = total > 0 ? (int)(done * 100 / total) : 0;
-                    if (pct != lastPct && pct % 5 == 0) { GameTunnel.WriteState("downloading", pct.ToString()); lastPct = pct; }
-                }
-            }
-        }
-
-        private const int Hy2ProbePort = 47801;
-
-        // A TCP request to the login server through the Hysteria2 outbound (local probe inbound); true when it answers.
-        private static bool ProbeHy2()
-        {
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                try
-                {
-                    using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
-                    {
-                        if (!c.ConnectAsync("127.0.0.1", Hy2ProbePort).Wait(5000) || !c.Connected) continue;
-                        System.Net.Sockets.NetworkStream st = c.GetStream();
-                        st.ReadTimeout = 6000;
-                        byte[] probe = { 3, 0, 0, 19, 14, 224, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0 };
-                        st.Write(probe, 0, probe.Length);
-                        byte[] buf = new byte[64];
-                        if (st.Read(buf, 0, buf.Length) > 0) return true;
-                    }
-                }
-                catch { }
-                System.Threading.Thread.Sleep(1000);
-            }
-            return false;
-        }
-
-        private static string[] PickServer(TunnelList list, string want)
-        {   // a chosen server is the only one tried (a player whose ISP lets the handshake through but not the data needs that)
-            foreach (string[] s in list.Servers.Where(x => want == "auto" || x[1] == want))
-            {
-                try
-                {
-                    using (System.Net.Sockets.TcpClient c = new System.Net.Sockets.TcpClient())
-                        if (c.ConnectAsync(s[2], Int32.Parse(s[3])).Wait(4000) && c.Connected) { GameTunnel.Log("server " + s[1] + " reachable"); return s; }
-                }
-                catch { }
-                GameTunnel.Log("server " + s[1] + " unreachable");
-            }
-            return null;
-        }
-
-        // Everything else that enters the adapter is dropped, never sent on: Steam's LAN discovery (UDP 27036 to the adapter's
-        // own subnet) looped back into the tunnel and burned 5 cores (armolight 2026-12-03, 846k log lines in 20 s).
-        private const string DropRest = "{\"ip_cidr\": [\"0.0.0.0/0\", \"::/0\"], \"action\": \"reject\", \"method\": \"drop\"}";
-
-        private static void WriteConfig(string[] s, string[] hy, string proto)
-        {
-            string routes = String.Join(", ", GameTunnel.GameHosts.Select(h => "\"" + h + "/32\""));
-            string hyOut = hy == null ? "" :
-"    {\"type\": \"hysteria2\", \"tag\": \"game-udp\", \"server\": \"" + s[2] + "\", \"server_port\": " + Int32.Parse(hy[2]) + ", \"password\": \"" + hy[3] + "\"," + (proto == "hy2bbr" ? "" : " \"up_mbps\": 20, \"down_mbps\": 20,") + "\n" +
-"     \"obfs\": {\"type\": \"salamander\", \"password\": \"" + hy[4] + "\"},\n" +
-"     \"tls\": {\"enabled\": true, \"server_name\": \"" + s[7] + "\", \"alpn\": [\"h3\"], \"certificate_public_key_sha256\": [\"" + hy[5] + "\"]}},\n";
-            string probeIn = hy == null ? "" : ",\n    {\"type\": \"direct\", \"tag\": \"probe-hy2\", \"listen\": \"127.0.0.1\", \"listen_port\": " + Hy2ProbePort + ", \"override_address\": \"" + GameTunnel.GameHosts[0] + "\", \"override_port\": 3801}";
-            string rules = hy == null
-                ? "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game\"}"
-                : "{\"inbound\": [\"probe-hy2\"], \"action\": \"route\", \"outbound\": \"game-udp\"}, " +
-                  (proto == "hy2split"   // SC-287 test: TCP (login, hangar, chat) via VLESS, only the battle UDP via Hysteria2
-                    ? "{\"ip_cidr\": [" + routes + "], \"network\": [\"udp\"], \"action\": \"route\", \"outbound\": \"game-udp\"}, " +
-                      "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game\"}"
-                    : "{\"ip_cidr\": [" + routes + "], \"action\": \"route\", \"outbound\": \"game-udp\"}");   // SC-287: TCP and UDP
-            string json =
-"{\n" +
-"  \"log\": {\"level\": \"warn\", \"timestamp\": true, \"output\": \"tunnel.log\"},\n" +
-"  \"inbounds\": [\n    {\"type\": \"tun\", \"tag\": \"tun-in\", \"interface_name\": \"" + GameTunnel.AdapterName + "\", \"address\": [\"172.19.77.1/30\"], \"mtu\": 1400, \"auto_route\": false, \"stack\": \"" + (hy != null ? "system" : "gvisor") + "\"}" + probeIn + "\n  ],\n" +
-"  \"outbounds\": [\n" +
-"    {\"type\": \"vless\", \"tag\": \"game\", \"server\": \"" + s[2] + "\", \"server_port\": " + Int32.Parse(s[3]) + ", \"uuid\": \"" + s[4] + "\", \"flow\": \"xtls-rprx-vision\", \"packet_encoding\": \"xudp\",\n" +
-"     \"tls\": {\"enabled\": true, \"server_name\": \"" + s[7] + "\", \"utls\": {\"enabled\": true, \"fingerprint\": \"chrome\"},\n" +
-"             \"reality\": {\"enabled\": true, \"public_key\": \"" + s[5] + "\", \"short_id\": \"" + s[6] + "\"}}},\n" +
-hyOut +
-"    {\"type\": \"direct\", \"tag\": \"direct\"}\n" +
-"  ],\n" +
-"  \"route\": {\"rules\": [" + rules + ", " + DropRest + "], \"final\": \"direct\", \"auto_detect_interface\": true}\n" +
-"}\n";
-            File.WriteAllText(Path.Combine(GameTunnel.Dir, "client.json"), json, new UTF8Encoding(false));
-        }
-    }
 }
