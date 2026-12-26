@@ -5,8 +5,8 @@ Source code of **SC Launcher**, the launcher of *Star Conflict Europe - Unoffici
 The code is here so anyone can see what it does; the game files it installs are in
 [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
-**Download:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
-(from the [server's website](https://star-conflict-eu-server.mak17.workers.dev/)).
+**Download:** [SC-Launcher.exe](https://star-conflict-classic.com/launcher/SC-Launcher.exe)
+(from the [server's website](https://star-conflict-classic.com/)).
 The exe has no digital signature, so Windows may say "Unknown publisher"; its SHA-256 is on the website.
 
 - `Program.cs`: the whole launcher (C#, .NET Framework 4, one file). Build steps: `BUILD.md`.
@@ -39,8 +39,8 @@ Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/s
 (некоммерческий сервер сообщества). Здесь лежит код, чтобы каждый мог проверить,
 что он делает; файлы игры, которые он ставит, лежат в [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
-**Скачать:** [SC-Launcher.exe](https://star-conflict-eu-server.mak17.workers.dev/launcher/SC-Launcher.exe)
-(с [сайта сервера](https://star-conflict-eu-server.mak17.workers.dev/ru/)). У exe нет цифровой
+**Скачать:** [SC-Launcher.exe](https://star-conflict-classic.com/launcher/SC-Launcher.exe)
+(с [сайта сервера](https://star-conflict-classic.com/ru/)). У exe нет цифровой
 подписи, поэтому Windows может написать «Неизвестный издатель»; SHA-256 указан на сайте.
 
 - `Program.cs`: весь лаунчер (C#, .NET Framework 4, один файл). Сборка: `BUILD.md`.
