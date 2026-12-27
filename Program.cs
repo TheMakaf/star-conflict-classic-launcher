@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyFileVersion("1.3.2.0")]
 
 namespace SCCommunitySetup
 {
@@ -396,7 +396,12 @@ namespace SCCommunitySetup
             Shown += async delegate {
                 RefreshGameState();
                 gameDetectionTimer.Start();
-                if (IsGameAvailable()) await Task.WhenAll(CheckAndApplyAsync(false), LoadNewsAsync());
+                if (IsGameAvailable())
+                {
+                    bool slow = ModUpdater.Slow;
+                    await Task.WhenAll(CheckAndApplyAsync(false), LoadNewsAsync());
+                    if (!slow && ModUpdater.Slow) await LoadNewsAsync();   // 1.3.2: the 5 s of the first try were not enough
+                }
                 else await LoadNewsAsync();
             };
         }
@@ -1955,8 +1960,7 @@ namespace SCCommunitySetup
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
-            request.Timeout = 5000;
-            request.ReadWriteTimeout = 5000;
+            request.Timeout = request.ReadWriteTimeout = ModUpdater.Slow ? 60000 : 5000;
             request.UserAgent = "SC-Launcher/" + LauncherSelfUpdate.Current.ToString(3);
             using (WebResponse response = request.GetResponse())
             using (Stream input = response.GetResponseStream())
@@ -2351,6 +2355,7 @@ namespace SCCommunitySetup
         internal static LauncherRelease FindNewer()
         {
             Exception last = null;
+            bool timeout = false;
             foreach (string source in ModUpdater.Sources())
             {
                 Uri uri;
@@ -2358,7 +2363,7 @@ namespace SCCommunitySetup
                 string manifest;
                 bool signedHttp;
                 try { manifest = ModUpdater.FetchManifest(uri, out signedHttp); }
-                catch (WebException ex) { last = ex; continue; }
+                catch (WebException ex) { last = ex; timeout |= ex.Status == WebExceptionStatus.Timeout; continue; }
                 catch (InvalidDataException ex) { last = ex; continue; }
                 foreach (string raw in manifest.Replace("\r\n", "\n").Split('\n'))
                 {
@@ -2376,6 +2381,7 @@ namespace SCCommunitySetup
                 }
                 return null;   // reachable manifest without a launcher line
             }
+            if (timeout) ModUpdater.Slow = true;   // the mod check right after this waits longer from the start
             if (last != null) throw last;
             return null;
         }
@@ -2427,7 +2433,8 @@ namespace SCCommunitySetup
     {
         internal ModNetworkException(Exception inner) : base(UiText.T(
             "Не удалось связаться ни с основным сайтом, ни с зеркалом. Похоже, соединение блокирует или замедляет провайдер: попробуйте включить VPN и нажать «Проверить обновления». Играть можно и так: уже установленные моды остаются.",
-            "Could not reach the main site or the mirror. Your internet provider may be blocking or slowing the connection: try a VPN and press CHECK FOR UPDATES. You can still play: the mods installed earlier stay in place."), inner) { }
+            "Could not reach the main site or the mirror. Your internet provider may be blocking or slowing the connection: try a VPN and press CHECK FOR UPDATES. You can still play: the mods installed earlier stay in place.") +
+            UiText.T("\n\nПричина: ", "\n\nReason: ") + ModUpdater.Reason(inner), inner) { }
     }
 
     internal static class ModUpdater
@@ -2484,6 +2491,44 @@ namespace SCCommunitySetup
             return list.ToArray();
         }
 
+        // 1.3.2: on an old PC or a slow line (seen on Windows 7) a site can need more than 10 s to answer. When every site
+        // fails and at least one of them by timeout, they are tried again with 60 s; if that helps, SlowConnection=1 in
+        // launcher-config.ini keeps the long limit for the next starts (and for the news).
+        private static bool? slow;
+        internal static bool Slow
+        {
+            get { if (slow == null) slow = LauncherSettings.GetBoolean("SlowConnection", false); return slow.Value; }
+            set { slow = value; }
+        }
+
+        private static void RememberSlow()
+        {
+            try { if (!LauncherSettings.GetBoolean("SlowConnection", false)) LauncherSettings.Set("SlowConnection", "1"); }
+            catch (Exception) { }
+        }
+
+        // WebClient.DownloadFile wraps a failed write (no rights, disk full) in a WebException: that is not a network failure
+        private static Exception LocalFailure(Exception ex)
+        {
+            WebException web = ex as WebException;
+            if (web == null || web.Status != WebExceptionStatus.UnknownError) return null;
+            for (Exception e = ex.InnerException; e != null; e = e.InnerException)
+            {
+                if (e is System.Net.Sockets.SocketException) return null;
+                if (e is UnauthorizedAccessException || (e is IOException && e.InnerException == null)) return e;
+            }
+            return null;
+        }
+
+        // The real reason for the message: "Timeout", "TrustFailure: ..."
+        internal static string Reason(Exception ex)
+        {
+            WebException web = ex as WebException;
+            Exception e = ex;
+            while (e != null && e.InnerException != null) e = e.InnerException;
+            return (web != null ? web.Status + ": " : "") + (e != null ? e.Message : "?");
+        }
+
         private static void RememberSource(string source)
         {
             try { if (LauncherSettings.Get("LastModSource") != source) LauncherSettings.Set("LastModSource", source); }
@@ -2502,14 +2547,31 @@ namespace SCCommunitySetup
             if (sources.Length == 0) return String.Empty;
             Exception last = null;
             bool allNetwork = true;
-            for (int i = 0; i < sources.Length; i++)
+            while (true)
             {
-                string source = sources[i];
-                if (onSource != null) onSource(i, sources.Length);
-                try { string result = ApplyFrom(gameRoot, source); RememberSource(source); return result; }
-                catch (WebException ex) { last = ex; }
-                catch (IOException ex) { last = ex; if (!(ex.InnerException is System.Net.Sockets.SocketException)) allNetwork = false; }
-                catch (InvalidDataException ex) { last = ex; allNetwork = false; }
+                bool timeout = false;
+                for (int i = 0; i < sources.Length; i++)
+                {
+                    string source = sources[i];
+                    if (onSource != null) onSource(i, sources.Length);
+                    try
+                    {
+                        string result = ApplyFrom(gameRoot, source);
+                        RememberSource(source);
+                        if (Slow) RememberSlow();
+                        return result;
+                    }
+                    catch (WebException ex)
+                    {
+                        last = ex;
+                        if (LocalFailure(ex) != null) throw new IOException(LocalFailure(ex).Message, ex);   // the disk, not the network
+                        timeout |= ex.Status == WebExceptionStatus.Timeout;
+                    }
+                    catch (IOException ex) { last = ex; if (!(ex.InnerException is System.Net.Sockets.SocketException)) allNetwork = false; }
+                    catch (InvalidDataException ex) { last = ex; allNetwork = false; }
+                }
+                if (Slow || !timeout) break;
+                Slow = true;   // no site answered in 10 s: once more, up to 60 s for each
             }
             // 1.0.1: the main site and every mirror failed on the network: say so plainly (owner 2026-11-21)
             if (allNetwork) throw new ModNetworkException(last);
@@ -2685,9 +2747,9 @@ namespace SCCommunitySetup
             protected override WebRequest GetWebRequest(Uri address)
             {
                 WebRequest request = base.GetWebRequest(address);
-                request.Timeout = 10000;   // 1.0.4 (SC-234): 15 -> 10 s before moving on to the next site
+                request.Timeout = Slow ? 60000 : 10000;   // 1.0.4 (SC-234): 15 -> 10 s before moving on to the next site; 1.3.2: see Slow
                 HttpWebRequest http = request as HttpWebRequest;
-                if (http != null) http.ReadWriteTimeout = 30000;
+                if (http != null) http.ReadWriteTimeout = Slow ? 60000 : 30000;
                 return request;
             }
         }
@@ -2722,7 +2784,9 @@ namespace SCCommunitySetup
         internal static string PageUrl
         {
 #if LAUNCHER_TEST
-            get { return UiText.IsEnglish ? "http://127.0.0.1:8790/tunnel/" : "http://127.0.0.1:8790/ru/tunnel/"; }   // the local site copy
+            get { return !Directory.Exists(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "state"))   // a tester's PC
+                ? (UiText.IsEnglish ? "https://star-conflict-classic.com/tunnel/" : "https://star-conflict.my1.ru/ru/tunnel/")
+                : UiText.IsEnglish ? "http://127.0.0.1:8790/tunnel/" : "http://127.0.0.1:8790/ru/tunnel/"; }   // the local site copy
 #else
             get { return UiText.IsEnglish ? "https://star-conflict-classic.com/tunnel/" : "https://star-conflict.my1.ru/ru/tunnel/"; }
 #endif
