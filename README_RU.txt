@@ -30,7 +30,7 @@ Star Conflict Europe - Unofficial Server (57.131.200.242:3801) и ставит �
 параметр -launchLocalServer убирается). SuppressLocalServer=false оставляет его.
 
 Моды
-Манифест https://star-conflict-eu-server.mak17.workers.dev/sc-mods/manifest.txt
+Манифест https://star-conflict-classic.com/sc-mods/manifest.txt
 встроен (ModManifestUrl= в launcher-config.ini его переопределяет, пустое
 значение отключает моды). Формат UTF-8, поля через табуляцию, только HTTPS:
 
@@ -43,7 +43,7 @@ SCMOD1
 а новые файлы записываются в mod-added.txt, поэтому удаление возвращает сток.
 
 Новости
-Встроенная лента https://star-conflict-eu-server.mak17.workers.dev/news.json
+Встроенная лента https://star-conflict-classic.com/news.json
 (NewsFeedUrl= её переопределяет). Формат: {"version":2,"items":[{"id",
 "date":"ГГГГ-ММ-ДД","url","ru":{"title","summary","url"},"en":{...}}]};
 до 10 записей, 256 КБ, ссылки только HTTPS; последняя копия кэшируется.
@@ -51,7 +51,7 @@ SCMOD1
 Linux (Proton)
 Под Proton лаунчер не видит сеть (ошибка разрешения имён в Wine-Mono).
 Вместо него нативный скрипт, потом игра запускается из Steam как обычно:
-  curl -fsSL https://star-conflict-eu-server.mak17.workers.dev/linux/sc-mods.sh | bash
+  curl -fsSL https://star-conflict-classic.com/linux/sc-mods.sh | bash
 Откат: та же команда с  bash -s -- --restore
 
 Безопасность

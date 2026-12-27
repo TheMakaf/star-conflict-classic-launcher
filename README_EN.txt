@@ -30,7 +30,7 @@ The bundled localhost server is suppressed during the launch
 -launchLocalServer is dropped). Set SuppressLocalServer=false to keep it.
 
 Mods
-The manifest https://star-conflict-eu-server.mak17.workers.dev/sc-mods/manifest.txt
+The manifest https://star-conflict-classic.com/sc-mods/manifest.txt
 is built in (ModManifestUrl= in launcher-config.ini overrides it, an empty value
 disables mods). Format, UTF-8, tab-separated, HTTPS only:
 
@@ -43,7 +43,7 @@ original is saved under
 and new files are listed in mod-added.txt, so removal restores the stock game.
 
 News
-Built-in feed https://star-conflict-eu-server.mak17.workers.dev/news.json
+Built-in feed https://star-conflict-classic.com/news.json
 (NewsFeedUrl= overrides it). Format: {"version":2,"items":[{"id","date":"YYYY-MM-DD",
 "url","ru":{"title","summary","url"},"en":{...}}]}; up to 10 items, 256 KB,
 HTTPS links only; the last copy is cached for offline use.
@@ -51,7 +51,7 @@ HTTPS links only; the last copy is cached for offline use.
 Linux (Proton)
 The launcher cannot reach the network under Proton (Wine-Mono name resolution).
 Use the native script instead, then start the game from Steam as usual:
-  curl -fsSL https://star-conflict-eu-server.mak17.workers.dev/linux/sc-mods.sh | bash
+  curl -fsSL https://star-conflict-classic.com/linux/sc-mods.sh | bash
 Undo: the same command with  bash -s -- --restore
 
 Safety

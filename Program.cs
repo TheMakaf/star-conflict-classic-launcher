@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace SCCommunitySetup
 {
@@ -84,7 +84,7 @@ namespace SCCommunitySetup
 
     internal sealed class LauncherForm : Form
     {
-        private const string WebsiteUrl = "https://star-conflict-eu-server.mak17.workers.dev";
+        private const string WebsiteUrl = "https://star-conflict-classic.com";
         private const string DiscordUrl = "https://discord.gg/83YkbJbwxx";
         private const string SourceUrl = "https://github.com/TheMakaf/star-conflict-classic-launcher";
         private readonly Label status = new Label();
@@ -102,12 +102,16 @@ namespace SCCommunitySetup
         private readonly Timer gameDetectionTimer = new Timer();
         private List<NewsItem> newsItems = new List<NewsItem>();
         private int newsIndex;
+        // 1.3 (SC-317): the news can be turned by hand: arrows and one dot per item; the automatic turning then stops for a minute
+        private readonly FlowLayoutPanel newsDots = new FlowLayoutPanel();
+        private DateTime newsHoldUntil = DateTime.MinValue;
+        internal const string CloseAfterStartKey = "CloseAfterStart";
 
         internal LauncherForm()
         {
             Text = SetupForm.ServerName;
             ClientSize = new Size(1020, 775);
-            MinimumSize = new Size(900, 725);
+            MinimumSize = new Size(1020, 725);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9.5F);
             BackColor = Color.FromArgb(5, 12, 20);
@@ -151,7 +155,7 @@ namespace SCCommunitySetup
             };
             controlsAddLink(links, UiText.T("САЙТ", "WEBSITE"), WebsiteUrl);
             controlsAddLink(links, "DISCORD", DiscordUrl);
-            controlsAddLink(links, UiText.T("НАСТРОЙКА", "SETTINGS"), null);
+            controlsAddLink(links, UiText.T("НАСТРОЙКИ ЛАУНЧЕРА", "LAUNCHER SETTINGS"), null);
             // 1.0.4: a permanent call for help with connecting (owner 2026-11-30)
             LinkLabel help = new LinkLabel {
                 Text = UiText.T("Не получается подключиться? Поможем в Discord", "Can't connect? We'll help you on Discord"),
@@ -162,7 +166,7 @@ namespace SCCommunitySetup
             help.LinkClicked += delegate { Process.Start(new ProcessStartInfo(DiscordUrl) { UseShellExecute = true }); };
             links.Controls.Add(help);
             LinkLabel report = new LinkLabel {
-                Text = UiText.T("Отчёт для поддержки", "Support report"), AutoSize = true, Font = new Font("Segoe UI", 9F), Margin = new Padding(40, 9, 0, 0),
+                Text = UiText.T("Отчёт для поддержки", "Support report"), AutoSize = true, Font = new Font("Segoe UI", 9F), Margin = new Padding(20, 9, 0, 0),
                 LinkColor = Color.FromArgb(150, 170, 190), ActiveLinkColor = Color.White, VisitedLinkColor = Color.FromArgb(150, 170, 190), LinkBehavior = LinkBehavior.HoverUnderline
             };
             new ToolTip().SetToolTip(report, UiText.T("Сохраняет логи лаунчера и туннеля в один файл на рабочем столе: пришлите его в Discord, канал connection-issues.",
@@ -218,9 +222,20 @@ namespace SCCommunitySetup
             newsLink.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             newsLink.LinkClicked += delegate { OpenCurrentNews(); };
             news.Controls.Add(newsLink);
+            Button newsPrev = MakeButton("\u2039", Color.FromArgb(32, 64, 87)), newsNext = MakeButton("\u203A", Color.FromArgb(32, 64, 87));
+            newsPrev.Size = newsNext.Size = new Size(30, 26);
+            newsPrev.Location = new Point(news.Width - 90, 258); newsNext.Location = new Point(news.Width - 52, 258);
+            newsPrev.Anchor = newsNext.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            newsPrev.Click += delegate { TurnNews(newsIndex - 1); };
+            newsNext.Click += delegate { TurnNews(newsIndex + 1); };
+            news.Controls.Add(newsPrev); news.Controls.Add(newsNext);
+            newsDots.Location = new Point(180, 262); newsDots.Size = new Size(Math.Max(100, news.Width - 180 - 96), 22);
+            newsDots.WrapContents = false; newsDots.BackColor = Color.Transparent;
+            newsDots.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            news.Controls.Add(newsDots);
             newsTimer.Interval = 8000;
             newsTimer.Tick += delegate {
-                if (newsItems.Count == 0) return;
+                if (newsItems.Count == 0 || DateTime.Now < newsHoldUntil) return;
                 newsIndex = (newsIndex + 1) % newsItems.Count;
                 ShowNewsItem();
             };
@@ -232,34 +247,18 @@ namespace SCCommunitySetup
             };
             Controls.Add(side);
             side.Controls.Add(new Label { Text = UiText.T("СЕРВЕР", "SERVER"), AutoSize = true, ForeColor = Color.FromArgb(70, 188, 235), Location = new Point(18, 18) });
-            side.Controls.Add(new Label { Text = SetupForm.ServerName, Size = new Size(242, 58), Font = new Font("Segoe UI Semibold", 11F), ForeColor = Color.White, Location = new Point(18, 45) });
+            side.Controls.Add(new Label { Text = SetupForm.ServerName, Size = new Size(242, 46), Font = new Font("Segoe UI Semibold", 11F), ForeColor = Color.White, Location = new Point(18, 42) });
             status.Text = UiText.T("Проверка…", "Checking…");
             status.AutoSize = false;
             status.Size = new Size(240, 40);
-            status.Location = new Point(18, 116);
+            status.Location = new Point(18, 90);
             status.ForeColor = Color.FromArgb(150, 170, 190);
             side.Controls.Add(status);
-            CheckBox longWait = MakeOptionBox(UiText.T("Дольше ждать игроков в PvP\n(до 5 мин)", "Wait longer for PvP players\n(up to 5 min)"),
-                PvpFlags.LongWaitEnabled, 156, PvpFlags.LongWaitKey, UiText.T(
-                "PvP-бой только из игроков с этой галкой добирается ботами через ~5 минут вместо 1.\nЕсли в бою есть игрок без галки, бой начинается как обычно.\nДействует со следующего запуска игры.",
-                "A PvP game of players with this box only is filled with bots after ~5 minutes instead of 1.\nIf a player without it is in the game, it starts as usual.\nTakes effect from the next game start."));
-            side.Controls.Add(longWait);
-            CheckBox soloVsSquads = MakeOptionBox(UiText.T("Готов играть в соло\nпротив звеньев", "Ready to play solo\nagainst squads"),
-                PvpFlags.SoloVsSquadsEnabled, 190, PvpFlags.SoloVsSquadsKey, UiText.T(
-                "Если в PvP ждёт звено, а живых соперников для тебя нет, ты попадёшь в бой против этого звена (вместо ботов в его команде соперников), а не в отдельный бой с ботами.\nНапример, звено из 3 против тебя и 3 ботов.\nДействует со следующего запуска игры.",
-                "If a squad is waiting in PvP and there are no live opponents for you, you join a battle against that squad (in place of its bot opponents) instead of a separate battle with bots.\nFor example, a squad of 3 against you and 3 bots.\nTakes effect from the next game start."));
-            side.Controls.Add(soloVsSquads);
-            // 1.1.4: "classic hangar": the normal station hangars instead of the New Year one (a line in gameplaywnd.lua,
-            // see ClassicHangar); without this launcher nothing changes.
-            CheckBox classicHangar = MakeOptionBox(UiText.T("Обычный ангар\n(без новогоднего)", "Normal hangar\n(no New Year one)"),
-                ClassicHangar.Enabled, 224, ClassicHangar.SettingKey, UiText.T(
-                "Вместо новогоднего ангара загружается обычный ангар твоей станции.\nДействует со следующего запуска игры через лаунчер.",
-                "Loads the normal hangar of your station instead of the New Year one.\nTakes effect from the next game start from the launcher."));
-            classicHangar.CheckedChanged += delegate {
-                try { if (IsGameAvailable()) ClassicHangar.Ensure(Path.GetFullPath(gamePath.Text.Trim()), classicHangar.Checked); }
-                catch (Exception ex) { status.Text = ex.Message; }
-            };
-            side.Controls.Add(classicHangar);
+            // 1.3: every option of the game (queue boxes, visual mods) lives in its own window
+            Button options = MakeButton(UiText.T("НАСТРОЙКИ ИГРЫ", "GAME OPTIONS"), Color.FromArgb(32, 64, 87));
+            options.Location = new Point(18, 224); options.Size = new Size(242, 34); options.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;   // the panel shrinks with the window
+            options.Click += delegate { ShowGameOptions(); };
+            side.Controls.Add(options);
             // game tunnel block under the news and the server panel (only the game server's addresses go through it). 1.2: the
             // tunnel is installed by its own program SC-Tunnel; here it is only switched on and off. The hidden check box keeps the state.
             GameTunnel.MoveOldChoice();
@@ -360,11 +359,11 @@ namespace SCCommunitySetup
             };
             tunnelButton.Click += delegate { if (!tunnelBusy) tunnel.Checked = !tunnel.Checked; };
             Button check = MakeButton(UiText.T("ПРОВЕРИТЬ ОБНОВЛЕНИЯ", "CHECK FOR UPDATES"), Color.FromArgb(32, 64, 87));
-            check.Location = new Point(18, 262); check.Size = new Size(242, 34);
+            check.Location = new Point(18, 262); check.Size = new Size(242, 34); check.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             check.Click += async delegate { await CheckAndApplyAsync(true); };
             side.Controls.Add(check);
             play = MakeButton(UiText.T("ИГРАТЬ", "PLAY"), Color.FromArgb(184, 129, 39));
-            play.Location = new Point(18, 300); play.Size = new Size(242, 40);
+            play.Location = new Point(18, 300); play.Size = new Size(242, 40); play.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             play.Click += async delegate { await PlayAsync(); };
             side.Controls.Add(play);
 
@@ -387,7 +386,7 @@ namespace SCCommunitySetup
             browse.Click += delegate { Browse(); };
             Controls.Add(browse);
             Label steamHint = new Label {
-                Text = UiText.T("Запуск через Steam: строка для параметров запуска — в «Настройка»", "Launch from Steam: the launch options line is in Settings"), AutoSize = true,
+                Text = UiText.T("Запуск через Steam: строка для параметров запуска — в «Настройки лаунчера»", "Launch from Steam: the launch options line is in Launcher settings"), AutoSize = true,
                 ForeColor = Color.FromArgb(110, 146, 168), Location = new Point(22, 739), Anchor = AnchorStyles.Bottom | AnchorStyles.Left
             };
             Controls.Add(steamHint);
@@ -408,8 +407,33 @@ namespace SCCommunitySetup
             catch { newsItems = NewsService.Fallback(); }
             if (newsItems == null || newsItems.Count == 0) newsItems = NewsService.Fallback();
             newsIndex = 0;
+            BuildNewsDots();
             ShowNewsItem();
             newsTimer.Start();
+        }
+
+        private void BuildNewsDots()
+        {
+            foreach (Control old in newsDots.Controls.Cast<Control>().ToList()) old.Dispose();
+            newsDots.Controls.Clear();
+            for (int i = 0; i < newsItems.Count; i++)
+            {
+                int index = i;
+                Label dot = new Label {
+                    Text = "\u25CF", AutoSize = false, Size = new Size(16, 20), Margin = new Padding(0), TextAlign = ContentAlignment.MiddleCenter,
+                    Font = new Font("Segoe UI", 9F), Cursor = Cursors.Hand
+                };
+                dot.Click += delegate { TurnNews(index); };
+                newsDots.Controls.Add(dot);
+            }
+        }
+
+        private void TurnNews(int index)
+        {
+            if (newsItems.Count == 0) return;
+            newsIndex = ((index % newsItems.Count) + newsItems.Count) % newsItems.Count;
+            newsHoldUntil = DateTime.Now.AddSeconds(60);
+            ShowNewsItem();
         }
 
         private void ShowNewsItem()
@@ -419,6 +443,8 @@ namespace SCCommunitySetup
             newsDate.Text = item.Date ?? String.Empty;
             newsBody.Text = item.Summary ?? String.Empty;
             newsLink.Visible = !String.IsNullOrWhiteSpace(item.Url);
+            for (int i = 0; i < newsDots.Controls.Count; i++)
+                newsDots.Controls[i].ForeColor = i == newsIndex ? Color.FromArgb(70, 188, 235) : Color.FromArgb(52, 82, 104);
         }
 
         private void OpenCurrentNews()
@@ -432,7 +458,7 @@ namespace SCCommunitySetup
         private void controlsAddLink(FlowLayoutPanel panel, string text, string url)
         {
             Button button = MakeButton(text, Color.FromArgb(10, 26, 40));
-            button.Size = new Size(140, 32);
+            button.Size = new Size(url == null ? 176 : 122, 32);
             if (url == null) button.Click += delegate { using (SetupForm setup = new SetupForm()) setup.ShowDialog(this); };
             else button.Click += delegate { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); };
             panel.Controls.Add(button);
@@ -457,15 +483,71 @@ namespace SCCommunitySetup
             return button;
         }
 
-        // SC-84 / SC-177 PvP options: saved in the launcher settings and written into the client's gameplaywnd.lua at once
-        private CheckBox MakeOptionBox(string text, bool value, int top, string settingKey, string tip)
+        // 1.3: options of the game. Queue boxes (SC-84, SC-177, SC-272) are saved in the launcher settings and written into the
+        // client's gameplaywnd.lua at once; visual mods (SC-329) only change how the client looks, their list comes with the mod manifest.
+        private void ShowGameOptions()
+        {
+            using (Form window = new Form {
+                Text = UiText.T("Настройки игры", "Game options"), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, BackColor = Color.FromArgb(10, 26, 40), ForeColor = Color.White, Icon = Icon
+            })
+            {
+                int top = 16;
+                AddSection(window, ref top, UiText.T("БОИ", "BATTLES"));
+                AddOption(window, ref top, UiText.T("Дольше ждать игроков в PvP (до 5 мин)", "Wait longer for PvP players (up to 5 min)"), PvpFlags.LongWaitEnabled, PvpFlags.LongWaitKey, UiText.T(
+                    "PvP-бой только из игроков с этой галкой добирается ботами через ~5 минут вместо 1. Если в бою есть игрок без галки, бой начинается как обычно.",
+                    "A PvP game of players with this box only is filled with bots after ~5 minutes instead of 1. If a player without it is in the game, it starts as usual."));
+                AddOption(window, ref top, UiText.T("Готов играть в соло против звеньев", "Ready to play solo against squads"), PvpFlags.SoloVsSquadsEnabled, PvpFlags.SoloVsSquadsKey, UiText.T(
+                    "Если в PvP ждёт звено, а живых соперников для тебя нет, ты попадёшь в бой против этого звена (вместо ботов в его команде соперников), а не в отдельный бой с ботами. Например, звено из 3 против тебя и 3 ботов.",
+                    "If a squad is waiting in PvP and there are no live opponents for you, you join a battle against that squad (in place of its bot opponents) instead of a separate battle with bots. For example, a squad of 3 against you and 3 bots."));
+                AddOption(window, ref top, UiText.T("Быстрый вылет в PvE (не ждать напарников)", "Quick start in PvE (no wait for teammates)"), PvpFlags.PveFastEnabled, PvpFlags.PveFastKey, UiText.T(
+                    "Без галки PvE-миссия ждёт других игроков до минуты и стартует раньше, если набралось четверо или к группе присоединился игрок с быстрым вылетом. С галкой миссия стартует сразу.",
+                    "Without the box a PvE mission waits for other players for up to a minute and starts earlier with four players or when a player with quick start joins. With the box the mission starts at once."));
+                AddSection(window, ref top, UiText.T("ВИД", "LOOKS"));
+                CheckBox classicHangar = AddOption(window, ref top, UiText.T("Обычный ангар (без новогоднего)", "Normal hangar (no New Year one)"),
+                    ClassicHangar.Enabled, ClassicHangar.SettingKey, UiText.T(
+                    "Вместо новогоднего ангара загружается обычный ангар твоей станции.",
+                    "Loads the normal hangar of your station instead of the New Year one."));
+                classicHangar.CheckedChanged += delegate {
+                    try { if (IsGameAvailable()) ClassicHangar.Ensure(Path.GetFullPath(gamePath.Text.Trim()), classicHangar.Checked); }
+                    catch (Exception ex) { status.Text = ex.Message; }
+                };
+                foreach (VisualMod item in VisualMods.Known())
+                {
+                    VisualMod mod = item;
+                    CheckBox box = AddOption(window, ref top, UiText.T(mod.NameRu, mod.NameEn), VisualMods.IsOn(mod.Id), null, UiText.T(mod.AboutRu, mod.AboutEn));
+                    box.CheckedChanged += delegate { VisualMods.Switch(mod.Id, box.Checked); lastCheckOk = DateTime.MinValue; };
+                }
+                Label note = new Label {
+                    Text = UiText.T("Всё действует со следующего запуска игры из лаунчера.", "Everything applies from the next game start from the launcher."),
+                    Location = new Point(18, top + 4), MaximumSize = new Size(480, 0), AutoSize = true, Font = new Font("Segoe UI", 9F), ForeColor = Color.FromArgb(103, 151, 180)
+                };
+                window.Controls.Add(note);
+                window.ClientSize = new Size(516, top + 4 + note.PreferredHeight + 18);
+                window.ShowDialog(this);
+            }
+        }
+
+        private static void AddSection(Form window, ref int top, string text)
+        {
+            window.Controls.Add(new Label { Text = text, Location = new Point(18, top), AutoSize = true, Font = new Font("Segoe UI", 9F), ForeColor = Color.FromArgb(70, 188, 235) });
+            top += 26;
+        }
+
+        // One box with its description under it. settingKey: a queue / hangar option saved at once; null: the caller saves it.
+        private CheckBox AddOption(Form window, ref int top, string text, bool value, string settingKey, string description)
         {
             CheckBox box = new CheckBox {
-                Text = text, Checked = value, AutoSize = false, Size = new Size(250, 38), Location = new Point(18, top), Font = new Font("Segoe UI", 9F),
-                ForeColor = Color.FromArgb(190, 207, 222), Cursor = Cursors.Hand
+                Text = text, Checked = value, Location = new Point(18, top), Size = new Size(480, 24),
+                Font = new Font("Segoe UI Semibold", 9.5F), ForeColor = Color.White, Cursor = Cursors.Hand
             };
-            new ToolTip { AutoPopDelay = 20000 }.SetToolTip(box, tip);
-            box.CheckedChanged += delegate {
+            Label about = new Label {
+                Text = description, Location = new Point(36, top + 26), MaximumSize = new Size(460, 0), AutoSize = true,
+                Font = new Font("Segoe UI", 9F), ForeColor = Color.FromArgb(190, 207, 222)
+            };
+            window.Controls.Add(box); window.Controls.Add(about);
+            top += 26 + about.PreferredHeight + 14;
+            if (settingKey != null) box.CheckedChanged += delegate {
                 LauncherSettings.Set(settingKey, box.Checked ? "true" : "false");
                 try
                 {
@@ -831,6 +913,7 @@ namespace SCCommunitySetup
                 // and "Report for support" are at hand during the game; PLAY is locked until the game is closed.
                 Process running = Process.Start(wrapper);
                 if (running == null) { Close(); return; }
+                if (LauncherSettings.GetBoolean(CloseAfterStartKey, false)) { running.Dispose(); Close(); return; }   // the wrapper process stays with the game
                 SetPlayRunning(true); gameRunning = true;
                 status.Text = UiText.T("Игра запущена. Лаунчер можно закрыть, игра продолжит работать.",
                                        "The game is running. You can close the launcher, the game keeps running.");
@@ -879,9 +962,9 @@ namespace SCCommunitySetup
 
         public SetupForm()
         {
-            Text = ServerName + UiText.T(" — настройки", " — settings");
-            ClientSize = new Size(850, 647);
-            MinimumSize = new Size(740, 612);
+            Text = UiText.T("Настройки лаунчера", "Launcher settings");
+            ClientSize = new Size(850, 681);
+            MinimumSize = new Size(740, 646);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9.5F);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -993,6 +1076,14 @@ namespace SCCommunitySetup
             note.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(note);
 
+            // SC-317: off by default; the tunnel is a separate program since 1.2, so nothing needs the open launcher
+            CheckBox closeAfterStart = new CheckBox {
+                Text = UiText.T("Закрывать лаунчер после запуска игры", "Close the launcher after the game starts"),
+                Checked = LauncherSettings.GetBoolean(LauncherForm.CloseAfterStartKey, false), AutoSize = true, Location = new Point(27, 480), Cursor = Cursors.Hand
+            };
+            closeAfterStart.CheckedChanged += delegate { LauncherSettings.Set(LauncherForm.CloseAfterStartKey, closeAfterStart.Checked ? "true" : "false"); };
+            Controls.Add(closeAfterStart);
+
             log.Multiline = true;
             log.ReadOnly = true;
             log.ScrollBars = ScrollBars.Vertical;
@@ -1042,7 +1133,7 @@ namespace SCCommunitySetup
             };
             Controls.Add(copySteam);
 
-            log.Location = new Point(27, 482);
+            log.Location = new Point(27, 516);
             log.Size = new Size(799, 137);
             log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(log);
@@ -1250,9 +1341,10 @@ namespace SCCommunitySetup
         {
             // Mod files first: loginwnd.lua may be one of them, and the preset cleanup below then runs on the stock file.
             int restoredFiles = ModUpdater.RestoreOriginals(root);
-            PvpFlags.Ensure(root, false, false);
+            PvpFlags.Ensure(root, false, false, false);
             VersionTag.Ensure(root, false);
             ClassicHangar.Ensure(root, false);
+            VisualMods.Forget();
             WriteLog(UiText.T("Возвращено исходных файлов игры: ", "Game files restored: ") + restoredFiles + ".");
             string text = File.ReadAllText(loginFile, Encoding.UTF8);
             string cleaned = RestoreBuiltInServers(RemovePreset(text));
@@ -1515,9 +1607,9 @@ namespace SCCommunitySetup
     {
         // Built-in values, so the exe works alone; a key in launcher-config.ini overrides them (an empty value disables).
         private static readonly Dictionary<string, string> Defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-            { "NewsFeedUrl", "https://star-conflict-eu-server.mak17.workers.dev/news.json https://sc.profit-cat.com/news.json https://star-conflict.my1.ru/news.json" },
+            { "NewsFeedUrl", "https://star-conflict-classic.com/news.json https://star-conflict-eu-server.mak17.workers.dev/news.json https://sc.profit-cat.com/news.json https://star-conflict.my1.ru/news.json" },
             // 1.0.2: the RU mirror (plain HTTP, accepted only with a valid signature) second, the Contabo mirror last
-            { "ModManifestUrl", "https://star-conflict-eu-server.mak17.workers.dev/sc-mods/manifest.txt https://star-conflict.my1.ru/sc-mods/manifest.txt https://sc.profit-cat.com/sc-mods/manifest.txt" }
+            { "ModManifestUrl", "https://star-conflict-classic.com/sc-mods/manifest.txt https://star-conflict-eu-server.mak17.workers.dev/sc-mods/manifest.txt https://star-conflict.my1.ru/sc-mods/manifest.txt https://sc.profit-cat.com/sc-mods/manifest.txt" }
         };
 
         internal static string Get(string key)
@@ -1802,7 +1894,7 @@ namespace SCCommunitySetup
                     Title = UiText.T("Обновление ботов и режима «Детонация»", "Bots and Detonation mode update"),
                     Date = UiText.T("14 ОКТЯБРЯ 2026", "14 OCTOBER 2026"),
                     Summary = UiText.T("Боты снова подбирают и доставляют бомбу, устанавливают заряд, защищают союзного носителя и атакуют вражеского. Бои против ИИ рассчитаны на восемь игроков и снова выдают стандартные награды. Также боты точнее стреляют, используют модули и ракеты, уклоняются от огня и летают на кораблях соответствующего уровня.", "Bots once again pick up and deliver bombs, plant charges, protect allied carriers and attack enemy carriers. Battles against AI support eight players and award standard rewards again. Bots also aim more accurately, use modules and missiles, evade fire and fly ships appropriate for their tier."),
-                    Url = "https://star-conflict-eu-server.mak17.workers.dev"
+                    Url = "https://star-conflict-classic.com"
                 }
             };
         }
@@ -1827,7 +1919,7 @@ namespace SCCommunitySetup
                 NewsFeed feed = serializer.ReadObject(stream) as NewsFeed;
                 if (feed == null || feed.Items == null || feed.Items.Count == 0)
                     throw new InvalidDataException("News feed is empty");
-                return feed.Items.Select(Localize).Where(ValidItem).Take(10).ToList();
+                return feed.Items.Select(Localize).Where(ValidItem).Take(5).ToList();
             }
         }
 
@@ -1898,6 +1990,7 @@ namespace SCCommunitySetup
     {
         internal const string LongWaitKey = "LongPvpWait";
         internal const string SoloVsSquadsKey = "SoloVsSquads";
+        internal const string PveFastKey = "PveFast";
         private const string RelativePath = @"data\ui\scripts\windows\gameplaywnd.lua";
         private const string Prefix = "mmParams = { arcade = 1, ";
         private const string LongWait = "sc_long_wait = 1, ";
@@ -1907,10 +2000,16 @@ namespace SCCommunitySetup
         internal static bool LongWaitEnabled { get { return LauncherSettings.GetBoolean(LongWaitKey, false); } }
         internal static bool SoloVsSquadsEnabled { get { return LauncherSettings.GetBoolean(SoloVsSquadsKey, false); } }
 
-        internal static bool Ensure(string gameRoot) { return Ensure(gameRoot, LongWaitEnabled, SoloVsSquadsEnabled); }
+        // SC-272: "quick start in PvE". Every PvE request (random, chosen, from a quest) goes through SetGameplay; with the
+        // box on it carries sc_pve_fast = 1 and the server's MatchMaker does not let the player wait for others (scPveGatherTime).
+        private static readonly Regex SetGameplay = new Regex("(function UI\\.GameplayWnd:SetGameplay\\( gameplayInfo \\)(\\r?\\n))(\\t[^\\r\\n]*-- SC-Launcher PvE\\r?\\n)?");
+        private const string PveFast = "\tif gameplayInfo and gameplayInfo.mmParams and gameplayInfo.mmParams.pve then gameplayInfo.mmParams.sc_pve_fast = 1 end -- SC-Launcher PvE";
+        internal static bool PveFastEnabled { get { return LauncherSettings.GetBoolean(PveFastKey, false); } }
+
+        internal static bool Ensure(string gameRoot) { return Ensure(gameRoot, LongWaitEnabled, SoloVsSquadsEnabled, PveFastEnabled); }
 
         // Returns false when the client file has an unknown structure (nothing is changed then).
-        internal static bool Ensure(string gameRoot, bool longWait, bool soloVsSquads)
+        internal static bool Ensure(string gameRoot, bool longWait, bool soloVsSquads, bool pveFast)
         {
             string file = Path.Combine(gameRoot, RelativePath);
             if (!File.Exists(file)) return false;
@@ -1921,7 +2020,9 @@ namespace SCCommunitySetup
             Regex any = new Regex(Regex.Escape(Prefix) + "(" + Regex.Escape(LongWait) + ")?(" + Regex.Escape(SoloVsSquads) + ")?" + Regex.Escape(Suffix));
             if (!any.IsMatch(text)) return false;
             string wanted = Prefix + (longWait ? LongWait : "") + (soloVsSquads ? SoloVsSquads : "") + Suffix;
+            if (!SetGameplay.IsMatch(text)) return false;
             string desired = any.Replace(text, wanted);
+            desired = SetGameplay.Replace(desired, m => m.Groups[1].Value + (pveFast ? PveFast + m.Groups[2].Value : ""));
             if (desired == text) return true;
             File.WriteAllText(file, desired, new UTF8Encoding(bom));
             return true;
@@ -2017,6 +2118,182 @@ namespace SCCommunitySetup
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    internal sealed class VisualMod
+    {
+        internal string Id, NameRu, NameEn, AboutRu, AboutEn;
+        internal readonly List<string[]> Files = new List<string[]>();      // relative path, SHA-256, URL
+        internal readonly List<string[]> Replaces = new List<string[]>();   // relative path, text to find, new text
+    }
+
+    // 1.3 (SC-329): optional visual mods, all off by default. They come as '#' lines of the mod manifest (older launchers skip them):
+    //   #VMOD id name_ru name_en about_ru about_en | #VFILE id path sha256 url | #VLINE id path find replacement   (tab separated)
+    // Files are installed like the common mod files. Text replacements go into files of the common set AFTER it was updated, so a
+    // visual mod never ships its own copy of a shared file. visual-mods.txt in the state folder remembers what was done:
+    //   F path   |   P path manifest-hash result-hash replacements-hash
+    // A patched file is kept as long as all three match; otherwise the updater downloads the common file and it is patched again.
+    internal static class VisualMods
+    {
+        private const string SettingKey = "VisualMods";
+        private static readonly Encoding Raw = Encoding.GetEncoding(28591);   // byte-safe: the game's Lua files are cp1251
+        private static List<VisualMod> mods = new List<VisualMod>();
+        private static bool allowHttp;
+
+        private static string RecordPath() { return Path.Combine(ModUpdater.StateRoot(), "visual-mods.txt"); }
+        private static string ListPath() { return Path.Combine(ModUpdater.StateRoot(), "visual-mods-list.txt"); }
+
+        private static List<string> OnIds()
+        {
+            return LauncherSettings.Get(SettingKey).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
+        }
+
+        internal static bool IsOn(string id) { return OnIds().Contains(id); }
+
+        internal static void Switch(string id, bool on)
+        {
+            List<string> ids = OnIds();
+            ids.RemoveAll(x => x == id);
+            if (on) ids.Add(id);
+            LauncherSettings.Set(SettingKey, String.Join(",", ids.ToArray()));
+        }
+
+        // The list of the last successful check, for the window (also without a connection).
+        internal static List<VisualMod> Known()
+        {
+            try { return File.Exists(ListPath()) ? Parse(File.ReadAllLines(ListPath(), Encoding.UTF8)) : new List<VisualMod>(); }
+            catch (IOException) { return new List<VisualMod>(); }
+        }
+
+        private static List<VisualMod> Parse(IEnumerable<string> lines)
+        {
+            List<VisualMod> list = new List<VisualMod>();
+            foreach (string raw in lines)
+            {
+                string[] f = raw.TrimEnd('\r', '\n').Split('\t');
+                if (f[0] == "#VMOD" && f.Length == 6)
+                {
+                    list.Add(new VisualMod { Id = f[1], NameRu = f[2], NameEn = f[3], AboutRu = f[4], AboutEn = f[5] });
+                    continue;
+                }
+                if ((f[0] != "#VFILE" && f[0] != "#VLINE") || f.Length != 5) continue;
+                VisualMod mod = list.Find(x => x.Id == f[1]);
+                if (mod == null) continue;
+                string relative = f[2].Replace('/', '\\');
+                ModUpdater.ValidateRelativePath(relative);
+                if (!relative.StartsWith("data\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Visual mod outside data: " + relative);
+                (f[0] == "#VFILE" ? mod.Files : mod.Replaces).Add(new[] { relative, f[3], f[4] });
+            }
+            return list;
+        }
+
+        internal static void Read(string[] manifestLines, bool signedHttp)
+        {
+            allowHttp = signedHttp;
+            mods = Parse(manifestLines);
+            File.WriteAllLines(ListPath(), manifestLines.Where(l => l.StartsWith("#V")).ToArray(), new UTF8Encoding(false));
+        }
+
+        private static List<VisualMod> Active()
+        {
+            List<string> ids = OnIds();
+            return mods.Where(m => ids.Contains(m.Id)).ToList();
+        }
+
+        private static string[] ReplacesFor(string relative)
+        {
+            return Active().SelectMany(m => m.Replaces).Where(r => String.Equals(r[0], relative, StringComparison.OrdinalIgnoreCase))
+                .Select(r => r[1] + "\t" + r[2]).ToArray();
+        }
+
+        private static string HashOf(string[] replaces)
+        {
+            using (SHA256 sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(String.Join("\n", replaces)))).Replace("-", "");
+        }
+
+        private static List<string[]> Record()
+        {
+            return File.Exists(RecordPath())
+                ? File.ReadAllLines(RecordPath(), Encoding.UTF8).Select(l => l.Split('\t')).Where(f => f.Length > 1).ToList()
+                : new List<string[]>();
+        }
+
+        // ModUpdater: this file differs from the manifest only because of our replacements, do not download it again.
+        internal static bool KeepsModFile(string relative, string target, string expectedHash)
+        {
+            string[] replaces = ReplacesFor(relative);
+            if (replaces.Length == 0) return false;
+            string[] p = Record().Find(f => f[0] == "P" && f.Length == 5 && String.Equals(f[1], relative, StringComparison.OrdinalIgnoreCase));
+            return p != null && p[2] == expectedHash && p[4] == HashOf(replaces) && p[3] == ModUpdater.Sha256(target);
+        }
+
+        // After the common files: install the files of the mods that are on, remove those of the others, then patch the shared files.
+        internal static int Apply(string gameRoot)
+        {
+            int changed = 0;
+            string rootPrefix = Path.GetFullPath(gameRoot).TrimEnd('\\') + "\\";
+            List<string[]> old = Record(), now = new List<string[]>();
+            List<VisualMod> active = Active();
+            HashSet<string> wanted = new HashSet<string>(active.SelectMany(m => m.Files).Select(f => f[0]), StringComparer.OrdinalIgnoreCase);
+            foreach (string[] f in active.SelectMany(m => m.Files))
+            {
+                Uri uri;
+                if (!Regex.IsMatch(f[1], "^[0-9A-F]{64}$") || !Uri.TryCreate(f[2], UriKind.Absolute, out uri) ||
+                    !(uri.Scheme == Uri.UriSchemeHttps || (allowHttp && uri.Scheme == Uri.UriSchemeHttp)))
+                    throw new InvalidDataException("Invalid visual mod line: " + f[0]);
+                string target = Path.GetFullPath(Path.Combine(gameRoot, f[0]));
+                if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Update path escapes the game directory: " + f[0]);
+                if (!old.Any(o => o[0] == "F" && String.Equals(o[1], f[0], StringComparison.OrdinalIgnoreCase)))
+                {
+                    old.Add(new[] { "F", f[0] });
+                    Save(old);   // before the download: an interrupted install can still be removed
+                }
+                now.Add(new[] { "F", f[0] });
+                if (File.Exists(target) && ModUpdater.Sha256(target) == f[1]) continue;
+                ModUpdater.Install(f[0], target, f[1], uri);
+                changed++;
+            }
+            foreach (string[] o in old.Where(o => o[0] == "F" && !wanted.Contains(o[1])))
+            {
+                ModUpdater.Uninstall(gameRoot, o[1]);
+                changed++;
+            }
+            foreach (string relative in active.SelectMany(m => m.Replaces).Select(r => r[0]).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string target = Path.Combine(gameRoot, relative);
+                if (!File.Exists(target)) continue;
+                string[] replaces = ReplacesFor(relative);
+                string before = ModUpdater.Sha256(target);
+                string[] kept = old.Find(o => o[0] == "P" && o.Length == 5 && String.Equals(o[1], relative, StringComparison.OrdinalIgnoreCase));
+                if (kept != null && kept[3] == before && kept[4] == HashOf(replaces)) { now.Add(kept); continue; }
+                string text = File.ReadAllText(target, Raw), result = text;
+                foreach (string r in replaces)
+                {
+                    string[] pair = r.Split('\t');
+                    result = result.Replace(pair[0], pair[1]);
+                }
+                if (result == text) continue;
+                File.WriteAllText(target, result, Raw);
+                now.Add(new[] { "P", relative, before, ModUpdater.Sha256(target), HashOf(replaces) });
+                changed++;
+            }
+            Save(now);
+            return changed;
+        }
+
+        private static void Save(List<string[]> record)
+        {
+            if (record.Count == 0) { if (File.Exists(RecordPath())) File.Delete(RecordPath()); return; }
+            File.WriteAllLines(RecordPath(), record.Select(f => String.Join("\t", f)).ToArray(), new UTF8Encoding(false));
+        }
+
+        // "Remove modification" has put every file back already.
+        internal static void Forget()
+        {
+            if (File.Exists(RecordPath())) File.Delete(RecordPath());
+            LauncherSettings.Set(SettingKey, "");
         }
     }
 
@@ -2175,7 +2452,7 @@ namespace SCCommunitySetup
         {
             signedHttp = false;
             if (uri.Scheme == Uri.UriSchemeHttps)
-                using (WebClient client = NewClient()) return client.DownloadString(uri);
+                using (WebClient client = NewClient()) return Encoding.UTF8.GetString(client.DownloadData(uri));   // not the PC's own code page (names of visual mods)
             if (uri.Scheme != Uri.UriSchemeHttp) throw new InvalidDataException("Unsupported manifest URL: " + uri);
             byte[] body, signature;
             using (WebClient client = NewClient())
@@ -2250,6 +2527,7 @@ namespace SCCommunitySetup
             if (lines.Length == 0 || lines[0].Trim() != "SCMOD1")
                 throw new InvalidDataException("Unsupported mod manifest format");
 
+            VisualMods.Read(lines, signedHttp);
             int updated = 0;
             for (int index = 1; index < lines.Length; index++)
             {
@@ -2271,40 +2549,60 @@ namespace SCCommunitySetup
                 string rootPrefix = Path.GetFullPath(gameRoot).TrimEnd('\\') + "\\";
                 if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Update path escapes the game directory: " + relative);
-                if (File.Exists(target) && (Sha256(target) == expectedHash || ClassicHangar.KeepsModFile(relative, target, expectedHash))) continue;
+                if (File.Exists(target) && (Sha256(target) == expectedHash || ClassicHangar.KeepsModFile(relative, target, expectedHash) ||
+                    VisualMods.KeepsModFile(relative, target, expectedHash))) continue;
 
-                string temp = target + ".scupdate.tmp";
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
-                using (WebClient client = NewClient()) client.DownloadFile(fileUri, temp);
-                if (Sha256(temp) != expectedHash)
-                {
-                    File.Delete(temp);
-                    throw new InvalidDataException("Downloaded SHA-256 mismatch for " + relative);
-                }
-                if (File.Exists(target))
-                {
-                    // The first replaced version is the game's own file: keep it for "Remove modification".
-                    string original = Path.Combine(OriginalsRoot(), relative);
-                    if (!File.Exists(original) && !IsListedAsAdded(relative))
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(original));
-                        File.Copy(target, original, false);
-                    }
-                    string backupRoot = Path.Combine(StateRoot(), "mod-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                    string backup = Path.Combine(backupRoot, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(backup));
-                    File.Copy(target, backup, true);
-                    File.Replace(temp, target, null);
-                }
-                else
-                {
-                    if (!File.Exists(Path.Combine(OriginalsRoot(), relative)) && !IsListedAsAdded(relative))
-                        File.AppendAllText(AddedListPath(), relative + Environment.NewLine, new UTF8Encoding(false));
-                    File.Move(temp, target);
-                }
+                Install(relative, target, expectedHash, fileUri);
                 updated++;
             }
+            updated += VisualMods.Apply(gameRoot);
             return updated == 0 ? UiText.T("МОДЫ АКТУАЛЬНЫ", "MODS ARE UP TO DATE") : UiText.T("УСТАНОВЛЕНО ФАЙЛОВ: ", "FILES INSTALLED: ") + updated;
+        }
+
+        // Downloads one file, checks its hash and puts it in place; the game's own file is kept for "Remove modification".
+        internal static void Install(string relative, string target, string expectedHash, Uri fileUri)
+        {
+            string temp = target + ".scupdate.tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            using (WebClient client = NewClient()) client.DownloadFile(fileUri, temp);
+            if (Sha256(temp) != expectedHash)
+            {
+                File.Delete(temp);
+                throw new InvalidDataException("Downloaded SHA-256 mismatch for " + relative);
+            }
+            if (File.Exists(target))
+            {
+                // The first replaced version is the game's own file: keep it for "Remove modification".
+                string original = Path.Combine(OriginalsRoot(), relative);
+                if (!File.Exists(original) && !IsListedAsAdded(relative))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(original));
+                    File.Copy(target, original, false);
+                }
+                string backupRoot = Path.Combine(StateRoot(), "mod-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                string backup = Path.Combine(backupRoot, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup));
+                File.Copy(target, backup, true);
+                File.Replace(temp, target, null);
+            }
+            else
+            {
+                if (!File.Exists(Path.Combine(OriginalsRoot(), relative)) && !IsListedAsAdded(relative))
+                    File.AppendAllText(AddedListPath(), relative + Environment.NewLine, new UTF8Encoding(false));
+                File.Move(temp, target);
+            }
+        }
+
+        // Undoes Install for one file: the game's own file back, or no file if there was none.
+        internal static void Uninstall(string gameRoot, string relative)
+        {
+            ValidateRelativePath(relative);
+            string target = Path.GetFullPath(Path.Combine(gameRoot, relative)), original = Path.Combine(OriginalsRoot(), relative);
+            if (File.Exists(original)) { File.Copy(original, target, true); File.Delete(original); return; }
+            if (!IsListedAsAdded(relative)) return;
+            if (File.Exists(target)) File.Delete(target);
+            File.WriteAllLines(AddedListPath(), File.ReadAllLines(AddedListPath(), Encoding.UTF8)
+                .Where(l => !String.Equals(l.Trim(), relative, StringComparison.OrdinalIgnoreCase)).ToArray(), new UTF8Encoding(false));
         }
 
         // Puts back every game file the updater replaced and deletes the files it added. Returns the number of files touched.
@@ -2357,6 +2655,12 @@ namespace SCCommunitySetup
         {
             string state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 @"Targem\StarConflict\community-server-preset");
+#if LAUNCHER_TEST
+            string test = Environment.GetEnvironmentVariable("SC_LAUNCHER_STATE");   // automatic tests must not touch the real state
+            if (!String.IsNullOrEmpty(test)) state = test;
+            string own = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "state");   // a test copy with its own client
+            if (String.IsNullOrEmpty(test) && Directory.Exists(own)) state = own;
+#endif
             Directory.CreateDirectory(state);
             return state;
         }
@@ -2388,7 +2692,7 @@ namespace SCCommunitySetup
             }
         }
 
-        private static void ValidateRelativePath(string path)
+        internal static void ValidateRelativePath(string path)
         {
             if (String.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) ||
                 path.Split('\\').Contains("..") || path.IndexOf(':') >= 0)
@@ -2420,7 +2724,7 @@ namespace SCCommunitySetup
 #if LAUNCHER_TEST
             get { return UiText.IsEnglish ? "http://127.0.0.1:8790/tunnel/" : "http://127.0.0.1:8790/ru/tunnel/"; }   // the local site copy
 #else
-            get { return UiText.IsEnglish ? "https://star-conflict-eu-server.mak17.workers.dev/tunnel/" : "https://star-conflict.my1.ru/ru/tunnel/"; }
+            get { return UiText.IsEnglish ? "https://star-conflict-classic.com/tunnel/" : "https://star-conflict.my1.ru/ru/tunnel/"; }
 #endif
         }
         internal static void OpenPage()
