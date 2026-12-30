@@ -2,6 +2,8 @@
 
 Requirements: Windows with .NET Framework 4.x (the C# compiler `csc.exe` ships with Windows; the .NET Framework 4.x SDK or Visual Studio Build Tools also work).
 
+Release builds are made with `build-release.ps1`, which uses the current C# compiler of Visual Studio or its free Build Tools: antivirus programs wrongly flag files from the old compiler more often. The code is the same.
+
 Run this in PowerShell from the project folder:
 
 ```powershell

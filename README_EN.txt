@@ -3,7 +3,7 @@ SC Launcher 0.7.2
 
 Purpose
 Connects an existing Steam installation of Star Conflict to
-Star Conflict Europe - Unofficial Server (57.131.200.242:3801) and installs the
+Star Conflict Classic - Unofficial Server (57.131.200.242:3801) and installs the
 client files that match the server (login screen, recipes, shop, limits).
 The launcher is a single exe; launcher-config.ini next to it is optional.
 

@@ -3,7 +3,7 @@ SC Launcher 0.7.2
 
 Назначение
 Подключает установленную Steam-версию Star Conflict к серверу
-Star Conflict Europe - Unofficial Server (57.131.200.242:3801) и ставит клиентские
+Star Conflict Classic - Unofficial Server (57.131.200.242:3801) и ставит клиентские
 файлы под сервер (экран входа, рецепты, магазин, лимиты).
 Лаунчер — один exe, launcher-config.ini рядом с ним не обязателен.
 
