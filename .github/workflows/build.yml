@@ -1,5 +1,6 @@
 # Builds SC-Launcher.exe from this repository on GitHub's Windows runner (the same csc command as BUILD.md).
-# A tag "v1.2.3" builds a release; the exe's AssemblyVersion must match the tag.
+# A tag "v1.2.3" also creates a draft release with that exe and its section of CHANGELOG.md; the exe's AssemblyVersion must
+# match the tag. The very same exe is then published on the website.
 name: build
 
 on:
@@ -51,3 +52,34 @@ jobs:
           name: SC-Launcher
           path: SC-Launcher.exe
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: SC-Launcher
+
+      - name: Attest that this repository built the exe
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: SC-Launcher.exe
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v v="## ${TAG#v}" 'index($0, "## ") == 1 { on = ($0 == v || index($0, v " ") == 1); next } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "no section for $TAG in CHANGELOG.md"; exit 1; }
+          sha=$(sha256sum SC-Launcher.exe | cut -d' ' -f1 | tr a-f A-F)
+          printf '\n---\nBuilt by GitHub Actions from this repository. SHA-256: `%s`\n\nWebsite: https://star-conflict-classic.com\n' "$sha" >> notes.md
+          gh release create "$TAG" SC-Launcher.exe --draft --verify-tag --title "SC Launcher ${TAG#v}" --notes-file notes.md
