@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.4 (not released yet)
+## 1.3.4 (2026-12-30)
 - The launcher is six times smaller: 0.23 MB instead of 1.5 MB
 - Clear message when an antivirus blocks an update; the previous version stays in place
 - Errors are shown and written to the log instead of a silent crash

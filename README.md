@@ -1,6 +1,6 @@
 # Star Conflict Classic Launcher
 
-Source code of **SC Launcher**, the launcher of *Star Conflict Europe - Unofficial Server*
+Source code of **SC Launcher**, the launcher of *Star Conflict Classic - Unofficial Server*
 (a non-commercial community server; the game servers were shut down by the developer in 2026).
 The code is here so anyone can see what it does; the game files it installs are in
 [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
@@ -35,7 +35,7 @@ Community: [Discord](https://discord.gg/83YkbJbwxx) · [Telegram](https://t.me/s
 
 # Star Conflict Classic Launcher (RU)
 
-Исходный код **SC Launcher**, лаунчера *Star Conflict Europe - Unofficial Server*
+Исходный код **SC Launcher**, лаунчера *Star Conflict Classic - Unofficial Server*
 (некоммерческий сервер сообщества). Здесь лежит код, чтобы каждый мог проверить,
 что он делает; файлы игры, которые он ставит, лежат в [star-conflict-classic-mods](https://github.com/TheMakaf/star-conflict-classic-mods).
 
