@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Лаунчер Star Conflict Europe - Unofficial Server")]
 [assembly: AssemblyCompany("Star Conflict Community")]
 [assembly: AssemblyProduct("SC Launcher")]
-[assembly: AssemblyVersion("1.3.4.0")]
-[assembly: AssemblyFileVersion("1.3.4.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
+[assembly: AssemblyFileVersion("1.3.3.0")]
 
 namespace SCCommunitySetup
 {
@@ -29,13 +29,9 @@ namespace SCCommunitySetup
         [STAThread]
         private static int Main(string[] args)
         {
-            // 1.3.4 (SC-345): an error nobody caught is written to launcher.log and shown once, instead of a silent Windows crash
-            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { ReportError(e.ExceptionObject as Exception, args.Length == 0, true); };
             LauncherSelfUpdate.CleanupOld();
             if (args.Length > 0)
                 return LauncherMode.Run(args);
-            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e) { ReportError(e.Exception, true, false); };
 
             // 1.1.2: one launcher window. A second start (no arguments) brings the open window to the front instead of opening
             // another one. The game wrappers Steam starts (with arguments, above) are not affected: they must run alongside.
@@ -56,31 +52,10 @@ namespace SCCommunitySetup
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                try { Application.Run(new LauncherForm()); }
-                catch (Exception ex) { ReportError(ex, true, true); return 1; }
+                Application.Run(new LauncherForm());
                 GC.KeepAlive(single);
             }
             return 0;
-        }
-
-        private static bool errorShown;
-
-        private static void ReportError(Exception ex, bool show, bool fatal)
-        {
-            LauncherMode.WriteLauncherLog((fatal ? "Fatal error: " : "Error: ") + ex);
-            if (!show || errorShown) return;   // one window is enough: a timer could repeat the same error every second
-            errorShown = true;
-            string reason = ex == null ? "" : "\n\n" + ex.GetType().Name + ": " + ex.Message;
-            try
-            {
-                MessageBox.Show(
-                    (fatal ? UiText.T("Лаунчер не может продолжить работу из-за ошибки. Запустите его ещё раз. Если не поможет, напишите нам в Discord.",
-                                      "The launcher has to close because of an error. Start it again. If that does not help, write to us on Discord.")
-                           : UiText.T("В лаунчере произошла ошибка, но он продолжает работать. Если что-то не получается, перезапустите его или напишите нам в Discord.",
-                                      "Something went wrong in the launcher, but it keeps running. If anything does not work, restart it or write to us on Discord.")) + reason,
-                    "SC Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            catch { }
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -763,23 +738,13 @@ namespace SCCommunitySetup
             try
             {
                 await Task.Run(() => LauncherSelfUpdate.Install(release));
-                try { Process.Start(new ProcessStartInfo(LauncherSelfUpdate.ExePath) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(LauncherSelfUpdate.ExePath) }); }
-                catch { LauncherSelfUpdate.Rollback(); throw; }   // 1.3.4: the new file does not start (removed by an antivirus): keep the old launcher
+                Process.Start(new ProcessStartInfo(LauncherSelfUpdate.ExePath) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(LauncherSelfUpdate.ExePath) });
                 Application.Exit();
                 return true;
             }
             catch (Exception ex)
             {
                 WriteLauncherCheckLog(ex);
-                if (LauncherSelfUpdate.BlockedByAntivirus(ex))
-                {
-                    if (MessageBox.Show(this,
-                        UiText.T("Обновиться не дал антивирус: новый файл показался ему подозрительным. Скорее всего, это ложное срабатывание, у лаунчера пока нет цифровой подписи.\n\nИграть можно на текущей версии. Отключать антивирус не нужно: напишите нам в Discord, какой антивирус сработал.\n\nОткрыть Discord?",
-                                 "Your antivirus blocked the update: the new file looked suspicious to it. This is most likely a false alarm, the launcher has no digital signature yet.\n\nYou can play on the current version. Do not turn your antivirus off: tell us on Discord which antivirus it was.\n\nOpen Discord?"),
-                        UiText.T("Обновление лаунчера", "Launcher update"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
-                        try { Process.Start(new ProcessStartInfo(DiscordUrl) { UseShellExecute = true }); } catch { }
-                    return false;
-                }
                 MessageBox.Show(this, UiText.T("Не удалось обновить лаунчер: ", "Could not update the launcher: ") + ex.Message,
                     UiText.T("Обновление лаунчера", "Launcher update"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
@@ -1235,16 +1200,15 @@ namespace SCCommunitySetup
                 catch { }
             }
 
+            // Fallback for portable Steam installations and systems with missing registry data.
+            foreach (DriveInfo drive in DriveInfo.GetDrives())
+            {
+                if (!drive.IsReady) continue;
+                AddCandidate(candidates, Path.Combine(drive.RootDirectory.FullName, @"SteamLibrary\steamapps\common\star conflict"));
+            }
+
             foreach (string path in candidates)
                 if (IsGameFolder(path)) return path;
-
-            // Fallback for portable Steam installations and systems with missing registry data. 1.3.4 (SC-345): only when Steam
-            // did not lead to the game, and only the usual letters: listing every drive looks like malware to antivirus sandboxes.
-            for (char letter = 'C'; letter <= 'H'; letter++)
-            {
-                string path = letter + @":\SteamLibrary\steamapps\common\star conflict";
-                if (IsGameFolder(path)) return path;
-            }
 
             return candidates.Count > 0 ? candidates[0] : @"C:\Program Files (x86)\Steam\steamapps\common\star conflict";
         }
@@ -2457,31 +2421,6 @@ namespace SCCommunitySetup
                 File.Move(OldPath, exe);
                 throw;
             }
-        }
-
-        // 1.3.4: the running launcher (renamed to .old.exe by Install) back under its own name
-        internal static void Rollback()
-        {
-            try
-            {
-                string exe = ExePath;
-                if (!File.Exists(OldPath)) return;
-                if (File.Exists(exe)) File.Delete(exe);
-                File.Move(OldPath, exe);
-            }
-            catch (Exception ex) { LauncherMode.WriteLauncherLog("Launcher update: rollback failed: " + ex.Message); }
-        }
-
-        // 1.3.4: Windows errors 225 / 226 = "the file contains a virus" / "was deleted because of a virus"
-        internal static bool BlockedByAntivirus(Exception ex)
-        {
-            for (Exception e = ex; e != null; e = e.InnerException)
-            {
-                System.ComponentModel.Win32Exception win = e as System.ComponentModel.Win32Exception;
-                int code = win != null ? win.NativeErrorCode : unchecked((uint)e.HResult) >> 16 == 0x8007 ? e.HResult & 0xFFFF : 0;
-                if (code == 225 || code == 226) return true;
-            }
-            return false;
         }
 
         private static Version Normalize(Version v)
